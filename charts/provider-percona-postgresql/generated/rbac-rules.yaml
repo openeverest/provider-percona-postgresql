@@ -3,6 +3,19 @@
 - apiGroups:
     - ""
   resources:
+    - configmaps
+    - secrets
+  verbs:
+    - create
+    - delete
+    - get
+    - list
+    - patch
+    - update
+    - watch
+- apiGroups:
+    - ""
+  resources:
     - namespaces
   verbs:
     - get
@@ -19,18 +32,6 @@
   verbs:
     - get
     - list
-    - watch
-- apiGroups:
-    - ""
-  resources:
-    - secrets
-  verbs:
-    - create
-    - delete
-    - get
-    - list
-    - patch
-    - update
     - watch
 - apiGroups:
     - ""

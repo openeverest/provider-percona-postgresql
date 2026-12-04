@@ -1,0 +1,34 @@
+# The smallest cluster the operator will actually start: one engine replica
+# fronted by one pgBouncer replica, with spec.components.engine.parameters.
+# gis.enabled turning on the PostGIS variant of the engine image.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: pg-gis
+spec:
+  providerRef:
+    name: provider-percona-postgresql
+  components:
+    engine:
+      type: postgresql
+      replicas: 1
+      storage:
+        size: 1Gi
+      resources:
+        limits:
+          cpu: 600m
+          memory: 512Mi
+        requests:
+          cpu: 300m
+          memory: 256Mi
+      parameters:
+        gis:
+          enabled: true
+    proxy:
+      type: pgbouncer
+      replicas: 1
+      resources:
+        limits:
+          cpu: 200m
+          memory: 128Mi
+

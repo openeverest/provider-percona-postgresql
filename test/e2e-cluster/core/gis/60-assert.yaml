@@ -1,0 +1,22 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: pg-gis-switch
+status:
+  phase: Provisioned
+  (conditions[?type == 'Ready'] | [0].status): "True"
+  (conditions[?type == 'Available'] | [0].status): "True"
+  # pendingMaintenance is omitempty: once empty it's absent (null), not [], so
+  # default it before taking its length.
+  (length(pendingMaintenance || `[]`)): 0
+---
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: pg-gis-switch
+spec:
+  (contains(image, 'percona-distribution-postgresql-with-postgis')): true
+status:
+  postgres:
+    ready: 1
+

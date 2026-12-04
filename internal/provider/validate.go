@@ -79,6 +79,15 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 				enginePath.Child("schedulingPolicy", "topologySpreadConstraints"), field.OmitValueType{}, err.Error(),
 			))
 		}
+		engineVersion := engine.Version
+		if engineVersion == "" {
+			engineVersion = bundle[common.ComponentEngine]
+		}
+		if err := validateEngineGIS(spec, engine, engineVersion); err != nil {
+			errs = append(errs, field.Invalid(
+				enginePath.Child("parameters", "gis", "enabled"), true, err.Error(),
+			))
+		}
 	}
 
 	proxyPath := componentsPath.Key(common.ComponentProxy)
