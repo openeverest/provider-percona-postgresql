@@ -126,11 +126,19 @@ spec:
               kubectl run -n "${NAMESPACE}" pg-gis-switch-client --env="NO_COLOR=1" --image=postgres:17 --restart=Never --command -- sleep 600
               kubectl wait --for=condition=Ready pod/pg-gis-switch-client --timeout=60s -n "${NAMESPACE}"
         - script:
-            timeout: 60s
+            # The operator runs databaseInitSQL (CREATE EXTENSION postgis) as a
+            # separate job after the rolling restart; the Instance can already
+            # report Ready/Available while that job is still finishing, so
+            # retry rather than asserting once.
+            timeout: 120s
             content: |
               set -e
               CONN_URI="$(kubectl get secret/pg-gis-switch-conn -n ${NAMESPACE} -o jsonpath='{.data.uri}' | base64 -d)"
-              VERSION="$(kubectl exec pg-gis-switch-client -n ${NAMESPACE} -- psql "$CONN_URI" -tA -c "SELECT postgis_full_version();")"
+              for i in $(seq 1 30); do
+                VERSION="$(kubectl exec pg-gis-switch-client -n ${NAMESPACE} -- psql "$CONN_URI" -tA -c "SELECT postgis_full_version();" 2>/dev/null || true)"
+                [ -n "$VERSION" ] && break
+                sleep 4
+              done
               echo "postgis_full_version(): ${VERSION}"
               test -n "${VERSION}"
 
