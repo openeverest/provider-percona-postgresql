@@ -52,10 +52,14 @@ func engineGISEnabled(engine corev1alpha1.ComponentSpec) (bool, error) {
 }
 
 // gisImageForVersion resolves the PostGIS variant image for the engine
-// version in effect. PostGIS images are tagged on their own release cadence
-// and don't always share the matching postgresql entry's exact build suffix,
-// so it first looks for an exact version match and, failing that, falls back
-// to the newest postgis image for the same PostgreSQL major version.
+// version in effect. Percona's compatibility matrix pairs each postgresql
+// version with exactly one postgis image, keyed by that same version — not
+// by matching build suffixes (e.g. postgresql 17.10-1 pairs with postgis
+// 17.10-2, a different build than 17.10-1 itself, and not some newer
+// 17.x postgis build either). So this is a plain, exact lookup in the
+// postgresqlGis catalog by engineVersion; there is no sensible fallback to
+// "same major, newest build" without risking an image built against a
+// different, incompatible PostgreSQL server ABI.
 func gisImageForVersion(spec *corev1alpha1.ProviderSpec, engineVersion string) (string, error) {
 	ct, ok := spec.ComponentTypes[componentTypePostgreSQLGis]
 	if !ok {
@@ -66,75 +70,10 @@ func gisImageForVersion(spec *corev1alpha1.ProviderSpec, engineVersion string) (
 			return v.Image, nil
 		}
 	}
-
-	major, ok := parseMajorVersion(engineVersion)
-	if !ok {
-		if best := controller.GetDefaultVersion(spec, componentTypePostgreSQLGis); best != nil {
-			return best.Image, nil
-		}
-		return "", fmt.Errorf("cannot resolve a postgis image: no usable engine version to match against")
+	if engineVersion == "" {
+		return "", fmt.Errorf("cannot resolve a postgis image: no engine version to match against")
 	}
-
-	var best *corev1alpha1.ComponentVersion
-	for i := range ct.Versions {
-		v := &ct.Versions[i]
-		vMajor, ok := parseMajorVersion(v.Version)
-		if !ok || vMajor != major {
-			continue
-		}
-		if best == nil || versionLess(best.Version, v.Version) {
-			best = v
-		}
-	}
-	if best == nil {
-		return "", fmt.Errorf("the provider's catalog has no postgis image for PostgreSQL major version %d", major)
-	}
-	return best.Image, nil
-}
-
-// versionLess reports whether a orders before b, comparing their dot/dash
-// separated numeric components in order (e.g. "17.9-1" < "17.12.1-2").
-// Non-numeric separators are ignored; this is only meant to compare the
-// version strings the catalog itself uses, not arbitrary semver.
-func versionLess(a, b string) bool {
-	as, bs := versionParts(a), versionParts(b)
-	for i := 0; i < len(as) || i < len(bs); i++ {
-		var av, bv int
-		if i < len(as) {
-			av = as[i]
-		}
-		if i < len(bs) {
-			bv = bs[i]
-		}
-		if av != bv {
-			return av < bv
-		}
-	}
-	return false
-}
-
-func versionParts(v string) []int {
-	var parts []int
-	num := -1
-	for _, r := range v {
-		if r >= '0' && r <= '9' {
-			d := int(r - '0')
-			if num < 0 {
-				num = d
-			} else {
-				num = num*10 + d
-			}
-			continue
-		}
-		if num >= 0 {
-			parts = append(parts, num)
-			num = -1
-		}
-	}
-	if num >= 0 {
-		parts = append(parts, num)
-	}
-	return parts
+	return "", fmt.Errorf("the provider's catalog has no postgis image paired with postgresql version %q", engineVersion)
 }
 
 // validateEngineGIS checks that the gis.enabled parameter, if true, resolves

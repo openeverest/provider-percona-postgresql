@@ -44,17 +44,18 @@ func TestEngineGISEnabled(t *testing.T) {
 	}
 }
 
-// gisTestSpec returns a ProviderSpec with a small postgresqlGis catalog
-// covering the mismatched-build-suffix case (14.24-1 only in postgresql,
-// 14.24-3 the latest postgis build for the same major).
+// gisTestSpec returns a ProviderSpec with a small postgresqlGis catalog,
+// keyed by postgresql version (per Percona's compatibility matrix), covering
+// a case where the paired postgis build's tag differs from the postgresql
+// version it's keyed by (17.10-1 -> postgis 17.10-2).
 func gisTestSpec() *corev1alpha1.ProviderSpec {
 	return &corev1alpha1.ProviderSpec{
 		ComponentTypes: map[string]corev1alpha1.ComponentType{
 			componentTypePostgreSQLGis: {
 				DefaultVersion: "18.7.1-2",
 				Versions: []corev1alpha1.ComponentVersion{
-					{Version: "14.24-1", Image: "percona/percona-distribution-postgresql-with-postgis:14.24-1"},
-					{Version: "14.24-3", Image: "percona/percona-distribution-postgresql-with-postgis:14.24-3"},
+					{Version: "17.10-1", Image: "percona/percona-distribution-postgresql-with-postgis:17.10-2"},
+					{Version: "17.12.1-2", Image: "percona/percona-distribution-postgresql-with-postgis:17.12.1-2"},
 					{Version: "18.7.1-2", Image: "percona/percona-distribution-postgresql-with-postgis:18.7.1-2"},
 				},
 			},
@@ -74,26 +75,26 @@ func TestGISImageForVersion(t *testing.T) {
 		assert.Equal(t, "percona/percona-distribution-postgresql-with-postgis:18.7.1-2", img)
 	})
 
-	t.Run("falls back to the newest build for the same major", func(t *testing.T) {
+	t.Run("matrix-paired build differs from a newer same-major build", func(t *testing.T) {
 		t.Parallel()
-		// 14.25-2 only exists in the postgresql catalog; postgis's closest
-		// build for PostgreSQL 14 is 14.24-3.
-		img, err := gisImageForVersion(spec, "14.25-2")
+		// 17.10-1 is paired with postgis 17.10-2, not the newer 17.12.1-2
+		// postgis build: there is no "same major, newest build" fallback,
+		// since postgis is compiled against a specific PG server ABI.
+		img, err := gisImageForVersion(spec, "17.10-1")
 		require.NoError(t, err)
-		assert.Equal(t, "percona/percona-distribution-postgresql-with-postgis:14.24-3", img)
+		assert.Equal(t, "percona/percona-distribution-postgresql-with-postgis:17.10-2", img)
 	})
 
-	t.Run("no usable version falls back to the catalog default", func(t *testing.T) {
-		t.Parallel()
-		img, err := gisImageForVersion(spec, "")
-		require.NoError(t, err)
-		assert.Equal(t, "percona/percona-distribution-postgresql-with-postgis:18.7.1-2", img)
-	})
-
-	t.Run("unknown major fails", func(t *testing.T) {
+	t.Run("unpaired version fails", func(t *testing.T) {
 		t.Parallel()
 		_, err := gisImageForVersion(spec, "99.1-1")
-		require.ErrorContains(t, err, "no postgis image for PostgreSQL major version 99")
+		require.ErrorContains(t, err, `no postgis image paired with postgresql version "99.1-1"`)
+	})
+
+	t.Run("no version to match against fails", func(t *testing.T) {
+		t.Parallel()
+		_, err := gisImageForVersion(spec, "")
+		require.ErrorContains(t, err, "no engine version to match against")
 	})
 
 	t.Run("missing component type fails", func(t *testing.T) {
@@ -101,24 +102,6 @@ func TestGISImageForVersion(t *testing.T) {
 		_, err := gisImageForVersion(&corev1alpha1.ProviderSpec{}, "18.7.1-2")
 		require.ErrorContains(t, err, "postgresqlGis")
 	})
-}
-
-func TestVersionLess(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		a, b string
-		want bool
-	}{
-		{"17.9-1", "17.12.1-2", true},
-		{"17.12.1-2", "17.9-1", false},
-		{"14.24-1", "14.24-3", true},
-		{"14.24-3", "14.24-1", false},
-		{"18.7.1-2", "18.7.1-2", false},
-	}
-	for _, tt := range tests {
-		assert.Equal(t, tt.want, versionLess(tt.a, tt.b), "versionLess(%q, %q)", tt.a, tt.b)
-	}
 }
 
 func TestValidateEngineGIS(t *testing.T) {
@@ -132,14 +115,14 @@ func TestValidateEngineGIS(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	t.Run("enabled with a resolvable version is valid", func(t *testing.T) {
+	t.Run("enabled with a paired version is valid", func(t *testing.T) {
 		t.Parallel()
 		engine := corev1alpha1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
 		err := validateEngineGIS(spec, engine, "18.7.1-2")
 		require.NoError(t, err)
 	})
 
-	t.Run("enabled with an unresolvable major fails", func(t *testing.T) {
+	t.Run("enabled with an unpaired version fails", func(t *testing.T) {
 		t.Parallel()
 		engine := corev1alpha1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
 		err := validateEngineGIS(spec, engine, "99.1-1")
