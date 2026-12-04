@@ -63,16 +63,12 @@ componentTypes:
     # parameter is true (see internal/provider/gis.go); not referenced by any
     # component or version bundle, so it isn't declared in provider.yaml.
     #
-    # Percona's compatibility matrix per operator release pairs each
-    # `postgresql` version with exactly one `postgis` image, keyed by the
-    # same PostgreSQL version/build — NOT by matching build suffixes. The
-    # pairing is sometimes a different build than the plain image's (e.g.
-    # postgresql 17.10-1 pairs with postgis 17.10-2, not postgis 17.12.1-2,
-    # even though that's a newer build of the same major): postgis is
-    # compiled against the exact PG server ABI, so the version key below
-    # must match a `postgresql` entry's `version` above exactly (see
-    # gisImageForVersion, a plain map lookup with no major-version
-    # fallback). Versions from older operator releases that predate this
+    # Each version here is paired with a `postgresql` version per Percona's
+    # compatibility matrix, keyed by that same version string — not by
+    # matching image tags (e.g. postgresql 17.10-1 pairs with postgis
+    # 17.10-2, never a newer build like 17.12.1-2): postgis is compiled
+    # against a specific PG server ABI, so there's no fallback lookup
+    # (gisImageForVersion is an exact match). Versions older than this
     # matrix (14.20-2, 16.11-2, 17.7-2, 18.1-3) have no postgis pairing.
     postgresqlGis:
         defaultVersion: "18.7.1-2"
