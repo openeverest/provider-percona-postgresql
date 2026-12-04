@@ -10,6 +10,7 @@ import (
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	crunchyv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
 	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/provider-percona-postgresql/definition/components"
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
@@ -156,8 +157,20 @@ func resolveEngineImage(c *controller.Context, spec *corev1alpha1.ProviderSpec, 
 // gis image is in use. The operator tracks the ConfigMap's content and
 // reruns the init job when it changes, so enabling gis later (not only at
 // creation) still gets the extension created.
-func applyGISInitSQL(c *controller.Context, cluster *pgv2.PerconaPGCluster, gisEnabled bool) error {
-	if !gisEnabled {
+//
+// imageRolledOut must be false while any existing PostgreSQL pod still runs
+// an image other than the one just applied: the operator's init-SQL job runs
+// once, against whichever pod is primary right now, the very first time
+// spec.databaseInitSQL is set, and never retries, not even if the ConfigMap's
+// content changes later. Setting it in the same reconcile as a flavor switch
+// races the rolling restart: if the job reaches the old, still-running pod
+// first, "CREATE EXTENSION postgis" fails there (the extension isn't part of
+// the plain image), psql exits 0 anyway without --set ON_ERROR_STOP, and the
+// operator marks the job permanently done regardless. So this is deferred
+// until engineImageRolledOut confirms every pod already runs the new image,
+// including the primary.
+func applyGISInitSQL(c *controller.Context, cluster *pgv2.PerconaPGCluster, gisEnabled, imageRolledOut bool) error {
+	if !gisEnabled || !imageRolledOut {
 		return nil
 	}
 	name := c.Name() + "-gis-init"
@@ -172,4 +185,28 @@ func applyGISInitSQL(c *controller.Context, cluster *pgv2.PerconaPGCluster, gisE
 		Key:  gisInitSQLKey,
 	}
 	return nil
+}
+
+// engineImageRolledOut reports whether every current PostgreSQL pod of the
+// cluster already runs image. A cluster with no PostgreSQL pods yet (not
+// created, or not yet scheduled) counts as rolled out: there is nothing
+// running an older image to race against, since no such cluster ever ran a
+// different one.
+func engineImageRolledOut(c *controller.Context, image string) (bool, error) {
+	if image == "" {
+		return false, nil
+	}
+	pods, err := listUncached[corev1.Pod](c, "PodList",
+		client.MatchingLabels{labelCluster: c.Name(), labelData: dataPostgres})
+	if err != nil {
+		return false, fmt.Errorf("list PostgreSQL pods of cluster %q: %w", c.Name(), err)
+	}
+	for i := range pods {
+		for _, container := range pods[i].Spec.Containers {
+			if container.Name == containerDatabase && container.Image != image {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
 }

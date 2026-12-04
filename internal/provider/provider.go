@@ -261,7 +261,11 @@ func (p *Provider) Sync(c *controller.Context) error {
 		return err
 	}
 
-	if err := applyGISInitSQL(c, cluster, gisEnabled); err != nil {
+	imageRolledOut, err := engineImageRolledOut(c, cluster.Spec.Image)
+	if err != nil {
+		return err
+	}
+	if err := applyGISInitSQL(c, cluster, gisEnabled, imageRolledOut); err != nil {
 		return err
 	}
 

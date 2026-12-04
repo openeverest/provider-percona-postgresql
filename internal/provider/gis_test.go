@@ -238,11 +238,20 @@ func TestApplyGISInitSQL(t *testing.T) {
 		cluster := &pgv2.PerconaPGCluster{}
 		in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
 		c := controller.NewContext(t.Context(), nil, in, "provider-percona-postgresql")
-		require.NoError(t, applyGISInitSQL(c, cluster, false))
+		require.NoError(t, applyGISInitSQL(c, cluster, false, true))
 		assert.Nil(t, cluster.Spec.DatabaseInitSQL)
 	})
 
-	t.Run("enabled creates the ConfigMap and points the cluster at it", func(t *testing.T) {
+	t.Run("enabled but not rolled out yet leaves the cluster untouched", func(t *testing.T) {
+		t.Parallel()
+		cluster := &pgv2.PerconaPGCluster{}
+		in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
+		c := controller.NewContext(t.Context(), nil, in, "provider-percona-postgresql")
+		require.NoError(t, applyGISInitSQL(c, cluster, true, false))
+		assert.Nil(t, cluster.Spec.DatabaseInitSQL, "must not race the still-rolling-out pods")
+	})
+
+	t.Run("enabled and rolled out creates the ConfigMap and points the cluster at it", func(t *testing.T) {
 		t.Parallel()
 		scheme := runtime.NewScheme()
 		require.NoError(t, corev1.AddToScheme(scheme))
@@ -254,7 +263,7 @@ func TestApplyGISInitSQL(t *testing.T) {
 		c := controller.NewContext(t.Context(), k8s, in, "provider-percona-postgresql")
 
 		cluster := &pgv2.PerconaPGCluster{}
-		require.NoError(t, applyGISInitSQL(c, cluster, true))
+		require.NoError(t, applyGISInitSQL(c, cluster, true, true))
 
 		require.NotNil(t, cluster.Spec.DatabaseInitSQL)
 		assert.Equal(t, "pg-gis-gis-init", cluster.Spec.DatabaseInitSQL.Name)
@@ -263,5 +272,73 @@ func TestApplyGISInitSQL(t *testing.T) {
 		cm := &corev1.ConfigMap{}
 		require.NoError(t, c.Get(cm, "pg-gis-gis-init"))
 		assert.Contains(t, cm.Data[gisInitSQLKey], "CREATE EXTENSION IF NOT EXISTS postgis")
+	})
+}
+
+func TestEngineImageRolledOut(t *testing.T) {
+	t.Parallel()
+
+	const image = "percona/percona-distribution-postgresql-with-postgis:18.7.1-2"
+
+	newContext := func(t *testing.T, pods ...*corev1.Pod) *controller.Context {
+		t.Helper()
+		scheme := runtime.NewScheme()
+		require.NoError(t, corev1.AddToScheme(scheme))
+		require.NoError(t, corev1alpha1.AddToScheme(scheme))
+
+		in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
+		builder := fake.NewClientBuilder().WithScheme(scheme).WithObjects(in)
+		for _, p := range pods {
+			builder = builder.WithObjects(p)
+		}
+		return controller.NewContext(t.Context(), builder.Build(), in, "provider-percona-postgresql")
+	}
+
+	podWithImage := func(name, image string) *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      name,
+				Namespace: "default",
+				Labels:    map[string]string{labelCluster: "pg-gis", labelData: dataPostgres},
+			},
+			Spec: corev1.PodSpec{
+				Containers: []corev1.Container{{Name: containerDatabase, Image: image}},
+			},
+		}
+	}
+
+	t.Run("no image to match against", func(t *testing.T) {
+		t.Parallel()
+		c := newContext(t)
+		got, err := engineImageRolledOut(c, "")
+		require.NoError(t, err)
+		assert.False(t, got)
+	})
+
+	t.Run("no pods yet counts as rolled out", func(t *testing.T) {
+		t.Parallel()
+		c := newContext(t)
+		got, err := engineImageRolledOut(c, image)
+		require.NoError(t, err)
+		assert.True(t, got)
+	})
+
+	t.Run("all pods already on the image", func(t *testing.T) {
+		t.Parallel()
+		c := newContext(t, podWithImage("pg-gis-instance1-0", image))
+		got, err := engineImageRolledOut(c, image)
+		require.NoError(t, err)
+		assert.True(t, got)
+	})
+
+	t.Run("a pod still runs a previous image", func(t *testing.T) {
+		t.Parallel()
+		c := newContext(t,
+			podWithImage("pg-gis-instance1-0", image),
+			podWithImage("pg-gis-instance1-1", "percona/percona-distribution-postgresql:18.7.1-2"),
+		)
+		got, err := engineImageRolledOut(c, image)
+		require.NoError(t, err)
+		assert.False(t, got, "still rolling out, must not race the init SQL job")
 	})
 }
