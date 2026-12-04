@@ -1,0 +1,148 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: core-gis
+spec:
+  description: |
+    PostGIS support: create an Instance with
+    spec.components.engine.parameters.gis.enabled and verify the engine runs
+    the PostGIS variant of the image and SELECT postgis_full_version() works.
+    Then cover switching an existing (plain) Instance to the GIS image: it is
+    requested as a rolling restart and held in status.pendingMaintenance
+    until approved via spec.maintenance.approved, after which the engine
+    restarts on the PostGIS image and the extension becomes available there
+    too.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,perconapgclusters.pgv2.percona.com -o yaml
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-postgresql
+        tail: 100
+  steps:
+    - name: provider-operator-installed
+      try:
+        - assert:
+            file: 00-assert.yaml
+
+    - name: create-gis-cluster
+      try:
+        - apply:
+            file: 10-create-cluster.yaml
+        - assert:
+            file: 10-assert.yaml
+
+    - name: gis-cluster-ready
+      try:
+        - assert:
+            timeout: 15m
+            file: 20-assert.yaml
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,pvc,perconapgclusters.pgv2.percona.com,instance -o wide
+              kubectl -n "${NAMESPACE}" describe pod -l postgres-operator.crunchydata.com/cluster=pg-gis || true
+
+    - name: create-postgresql-client
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              kubectl run -n "${NAMESPACE}" pg-gis-client --env="NO_COLOR=1" --image=postgres:17 --restart=Never --command -- sleep 600
+              kubectl wait --for=condition=Ready pod/pg-gis-client --timeout=60s -n "${NAMESPACE}"
+      catch:
+        - script:
+            content: kubectl get pod/pg-gis-client -n $NAMESPACE -o yaml
+
+    - name: verify-postgis-extension
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              CONN_URI="$(kubectl get secret/pg-gis-conn -n ${NAMESPACE} -o jsonpath='{.data.uri}' | base64 -d)"
+              VERSION="$(kubectl exec pg-gis-client -n ${NAMESPACE} -- psql "$CONN_URI" -tA -c "SELECT postgis_full_version();")"
+              echo "postgis_full_version(): ${VERSION}"
+              test -n "${VERSION}"
+
+    - name: create-plain-cluster
+      try:
+        - apply:
+            file: 30-create-plain-cluster.yaml
+        - assert:
+            file: 30-assert.yaml
+
+    - name: plain-cluster-ready
+      try:
+        - assert:
+            timeout: 15m
+            file: 40-assert.yaml
+
+    - name: enable-gis-is-held-for-approval
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              kubectl patch instance/pg-gis-switch -n "${NAMESPACE}" --type=merge \
+                -p '{"spec":{"components":{"engine":{"parameters":{"gis":{"enabled":true}}}}}}'
+              for i in $(seq 1 30); do
+                TOKEN="$(kubectl get instance/pg-gis-switch -n ${NAMESPACE} -o jsonpath='{.status.pendingMaintenance[0].approvalToken}')"
+                [ -n "$TOKEN" ] && break
+                sleep 2
+              done
+              echo "pending maintenance token: ${TOKEN}"
+              test -n "${TOKEN}"
+              kubectl get perconapgclusters.pgv2.percona.com/pg-gis-switch -n ${NAMESPACE} -o jsonpath='{.spec.image}' | \
+                grep -qv "with-postgis" && echo "image not yet switched, as expected"
+              echo "${TOKEN}" > "/tmp/pg-gis-switch-token-${NAMESPACE}"
+
+    - name: approve-gis-switch
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              TOKEN="$(cat "/tmp/pg-gis-switch-token-${NAMESPACE}")"
+              kubectl patch instance/pg-gis-switch -n "${NAMESPACE}" --type=merge \
+                -p "{\"spec\":{\"maintenance\":{\"approved\":\"${TOKEN}\"}}}"
+
+    - name: gis-switch-applied
+      try:
+        - assert:
+            timeout: 10m
+            file: 60-assert.yaml
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,perconapgclusters.pgv2.percona.com,instance -o wide
+
+    - name: verify-postgis-extension-after-switch
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              kubectl run -n "${NAMESPACE}" pg-gis-switch-client --env="NO_COLOR=1" --image=postgres:17 --restart=Never --command -- sleep 600
+              kubectl wait --for=condition=Ready pod/pg-gis-switch-client --timeout=60s -n "${NAMESPACE}"
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              CONN_URI="$(kubectl get secret/pg-gis-switch-conn -n ${NAMESPACE} -o jsonpath='{.data.uri}' | base64 -d)"
+              VERSION="$(kubectl exec pg-gis-switch-client -n ${NAMESPACE} -- psql "$CONN_URI" -tA -c "SELECT postgis_full_version();")"
+              echo "postgis_full_version(): ${VERSION}"
+              test -n "${VERSION}"
+
+    - name: cleanup
+      try:
+        - script:
+            timeout: 180s
+            content: |
+              kubectl delete pod/pg-gis-client -n $NAMESPACE --ignore-not-found --wait=false || true
+              kubectl delete pod/pg-gis-switch-client -n $NAMESPACE --ignore-not-found --wait=false || true
+              kubectl delete instance/pg-gis -n $NAMESPACE --ignore-not-found --wait=true --timeout=150s || true
+              kubectl delete instance/pg-gis-switch -n $NAMESPACE --ignore-not-found --wait=true --timeout=150s || true
+              rm -f "/tmp/pg-gis-switch-token-${NAMESPACE}" || true
+
+

@@ -1,0 +1,21 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: pg-gis
+spec:
+  components:
+    engine:
+      parameters:
+        gis:
+          enabled: true
+---
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: pg-gis
+spec:
+  (contains(image, 'percona-distribution-postgresql-with-postgis')): true
+  databaseInitSQL:
+    name: pg-gis-gis-init
+    key: gis-init.sql
+

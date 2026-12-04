@@ -1,0 +1,22 @@
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: pg-gis
+status:
+  postgres:
+    ready: 1
+---
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: pg-gis
+status:
+  phase: Provisioned
+  (conditions[?type == 'Ready'] | [0].status): "True"
+  (conditions[?type == 'Available'] | [0].status): "True"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pg-gis-conn
+

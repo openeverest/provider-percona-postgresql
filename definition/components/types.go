@@ -58,6 +58,25 @@ type PostgresqlParameters struct {
 	// caps the log files on the data volume.
 	// +optional
 	LogCollector *LogCollectorParameters `json:"logCollector,omitempty"`
+
+	// GIS switches the engine to the PostGIS variant of the Percona
+	// Distribution for PostgreSQL image and creates the postgis extension.
+	// +optional
+	GIS *GISParameters `json:"gis,omitempty"`
+}
+
+// GISParameters configures the PostGIS spatial extension for the engine.
+type GISParameters struct {
+	// Enabled selects the PostGIS build of the engine image for the
+	// instance's PostgreSQL version instead of the plain image, and creates
+	// the postgis extension in the postgres database (CREATE EXTENSION
+	// postgis). Switching it restarts every instance pod with the new image
+	// (a rolling restart); on an existing instance this requires
+	// maintenance approval (spec.maintenance), a newly created instance
+	// applies it immediately. Turning it back off does not remove the
+	// already-installed extension or revert the image by itself.
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
 }
 
 // LogCollectorParameters configures the log collector.

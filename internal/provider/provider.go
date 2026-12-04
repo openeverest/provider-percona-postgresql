@@ -168,22 +168,20 @@ func (p *Provider) Sync(c *controller.Context) error {
 		engineVersion = bundleComponents[common.ComponentEngine]
 	}
 
-	if engine.Image != "" {
-		cluster.Spec.Image = engine.Image
-	}
 	if parsedMajor, ok := parseMajorVersion(engineVersion); ok {
 		cluster.Spec.PostgresVersion = parsedMajor
 	}
-	if cluster.Spec.Image == "" {
-		if engineVersion != "" {
-			cluster.Spec.Image = controller.GetImageForVersion(providerSpec, common.ComponentEngine, engineVersion)
-		}
-		if cluster.Spec.Image == "" {
-			cluster.Spec.Image = controller.GetDefaultImage(providerSpec, componentTypePostgreSQL)
-			if cluster.Spec.Image == "" {
-				return fmt.Errorf("cannot resolve default postgres image from versions catalog")
-			}
-		}
+	existingImage := ""
+	if existing := (&pgv2.PerconaPGCluster{}); c.Get(existing, c.Name()) == nil {
+		existingImage = existing.Spec.Image
+	}
+	gisEnabled, err := engineGISEnabled(engine)
+	if err != nil {
+		return err
+	}
+	cluster.Spec.Image, err = resolveEngineImage(c, providerSpec, engine, engineVersion, existingImage)
+	if err != nil {
+		return err
 	}
 	if cluster.Spec.Backups.PGBackRest.Image == "" {
 		if image := controller.GetDefaultImage(providerSpec, componentTypePGBackRest); image != "" {
@@ -260,6 +258,10 @@ func (p *Provider) Sync(c *controller.Context) error {
 	}
 
 	if err := applyProxyConfiguration(cluster, proxy); err != nil {
+		return err
+	}
+
+	if err := applyGISInitSQL(c, cluster, gisEnabled); err != nil {
 		return err
 	}
 

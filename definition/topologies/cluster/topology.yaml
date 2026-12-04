@@ -414,6 +414,13 @@ ui:
                             edit:
                                 # Unset on an existing instance means off unless it was created with it on.
                                 defaultValue: false
+                gis:
+                    uiType: toggle
+                    path: spec.components.engine.parameters.gis.enabled
+                    fieldParams:
+                        label: PostGIS
+                        helperText: "Switches to the PostGIS build of the engine image for this PostgreSQL version and creates the postgis extension. On a new instance this applies immediately; on an existing one it restarts every instance pod with the new image and needs maintenance approval. Turning it back off does not remove the extension or revert the image by itself."
+                        defaultValue: false
                 podSchedulingPolicy:
                   uiType: group
                   groupType: bordered
@@ -448,6 +455,7 @@ ui:
               - configuration
               - pgHBA
               - logCollector
+              - gis
               - podSchedulingPolicy
               - engineExposure
     sectionsOrder:
