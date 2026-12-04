@@ -38,6 +38,8 @@ package provider
 // Allow the runtime to report on the component pods in the Instance status,
 // and Status to read the image the PostgreSQL pods run during a rollout.
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
+// Allow applying the postgis init SQL ConfigMap (see gis.go).
+// +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch;create;update;patch;delete
 // Allow Status to tell whether the operator's StatefulSets and the PGBouncer
 // Deployment have rolled out.
 // +kubebuilder:rbac:groups=apps,resources=statefulsets;deployments,verbs=list;watch
