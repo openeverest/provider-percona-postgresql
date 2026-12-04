@@ -6,7 +6,9 @@ status:
   phase: Provisioned
   (conditions[?type == 'Ready'] | [0].status): "True"
   (conditions[?type == 'Available'] | [0].status): "True"
-  (length(pendingMaintenance)): 0
+  # pendingMaintenance is omitempty: once empty it's absent (null), not [], so
+  # default it before taking its length.
+  (length(pendingMaintenance || `[]`)): 0
 ---
 apiVersion: pgv2.percona.com/v2
 kind: PerconaPGCluster
