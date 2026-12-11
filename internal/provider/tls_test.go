@@ -256,7 +256,7 @@ func TestTLSParameters_IssuerDefaults(t *testing.T) {
 	tls, err := tlsParameters(c.Instance())
 	require.NoError(t, err)
 	require.NotNil(t, tls.Issuer)
-	assert.Equal(t, definition.IssuerKindIssuer, tls.Issuer.Kind)
+	assert.Equal(t, definition.IssuerKindClusterIssuer, tls.Issuer.Kind)
 	assert.Equal(t, "cert-manager.io", tls.Issuer.Group)
 
 	c = newTLSTestContext(t, &definition.TLSParameters{Issuer: &definition.IssuerReference{Kind: definition.IssuerKindClusterIssuer}})
