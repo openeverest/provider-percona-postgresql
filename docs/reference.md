@@ -137,7 +137,7 @@ Name of the issuer.
 
 #### `tls.mode`
 
-`string` · default `"preferTLS"`
+`string` · default `"preferTLS"` · one of `preferTLS`, `requireTLS`
 
 Mode controls whether non-TLS connections are rejected.
 
