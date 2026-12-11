@@ -98,10 +98,11 @@ type IssuerReference struct {
 	Name string `json:"name,omitempty"`
 
 	// Kind of the issuer: ClusterIssuer, or the kind of an external issuer
-	// of group, such as AWSPCAClusterIssuer. A namespaced Issuer is not
-	// supported, as the Percona Operator for PostgreSQL takes it over as
-	// its own and deletes it with the instance.
-	// +default="Issuer"
+	// of group, such as AWSPCAClusterIssuer. Defaults to ClusterIssuer, the
+	// only kind the Percona Operator for PostgreSQL supports for the
+	// cert-manager.io group. A namespaced Issuer is not supported, as the
+	// operator takes it over as its own and deletes it with the instance.
+	// +default="ClusterIssuer"
 	// +optional
 	Kind IssuerKind `json:"kind,omitempty"`
 

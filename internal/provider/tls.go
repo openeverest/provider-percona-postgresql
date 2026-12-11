@@ -83,7 +83,7 @@ func tlsParameters(instance *corev1alpha1.Instance) (definition.TLSParameters, e
 	}
 	if tls.Issuer != nil {
 		issuer := *tls.Issuer
-		issuer.Kind = cmp.Or(issuer.Kind, definition.IssuerKindIssuer)
+		issuer.Kind = cmp.Or(issuer.Kind, definition.IssuerKindClusterIssuer)
 		issuer.Group = cmp.Or(issuer.Group, certManagerGroup)
 		tls.Issuer = &issuer
 	}
@@ -333,7 +333,7 @@ func issuerKey(kind, name, group string) string {
 	if name == "" {
 		return ""
 	}
-	return cmp.Or(kind, string(definition.IssuerKindIssuer)) + "/" + name + "." + cmp.Or(group, certManagerGroup)
+	return cmp.Or(kind, string(definition.IssuerKindClusterIssuer)) + "/" + name + "." + cmp.Or(group, certManagerGroup)
 }
 
 // tlsConnection returns the CA clients verify the instance with, and the
