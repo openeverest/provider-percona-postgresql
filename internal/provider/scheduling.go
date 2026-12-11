@@ -94,6 +94,56 @@ func instanceSpreadConstraints(policy *apicommon.SchedulingPolicy, clusterName, 
 	})
 }
 
+// engineInstanceSetToken identifies the one pending maintenance action for
+// the engine InstanceSets[0] Pod template. There is only ever one such
+// action in flight at a time -- the operator restarts the Pod once no
+// matter how many of resources/affinity/topologySpreadConstraints changed
+// -- so a fixed token is enough; a later call with a different desired
+// state before this one is approved just updates the pending description
+// below instead of opening a second occurrence.
+const engineInstanceSetToken = "engine-pod-template"
+
+// applyEngineInstanceSet sets the engine InstanceSet's compute resources and
+// scheduling (affinity, topology spread constraints), gating any change on
+// an existing cluster behind maintenance approval.
+//
+// The upstream Crunchy operator bakes all three straight into the instance
+// StatefulSet's Pod template (generateInstanceStatefulSetIntent) and runs
+// that StatefulSet with the OnDelete update strategy, picking up a changed
+// template itself by deleting the Pod once its revision falls behind
+// (rolloutInstances) rather than letting Kubernetes roll it automatically.
+// So changing any of them restarts the instance Pod as soon as it is
+// applied -- a short failover if it lands on the primary. A cluster that
+// doesn't exist yet (existing == nil) has nothing running to disrupt, so it
+// applies directly.
+func applyEngineInstanceSet(c *controller.Context, instanceSet *pgv2.PGInstanceSetSpec, resources corev1.ResourceRequirements, affinity *corev1.Affinity, spread []corev1.TopologySpreadConstraint, existing *pgv2.PerconaPGCluster) {
+	if existing == nil || len(existing.Spec.InstanceSets) == 0 {
+		instanceSet.Resources = resources
+		instanceSet.Affinity = affinity
+		instanceSet.TopologySpreadConstraints = spread
+		return
+	}
+
+	current := existing.Spec.InstanceSets[0]
+	unchanged := equality.Semantic.DeepEqual(current.Resources, resources) &&
+		equality.Semantic.DeepEqual(current.Affinity, affinity) &&
+		equality.Semantic.DeepEqual(current.TopologySpreadConstraints, spread)
+	if unchanged || c.RequestMaintenance(engineInstanceSetToken,
+		"restart the PostgreSQL instance pod to apply new resources, affinity or topology spread constraints",
+		controller.MaintenanceRollingRestart,
+	) {
+		instanceSet.Resources = resources
+		instanceSet.Affinity = affinity
+		instanceSet.TopologySpreadConstraints = spread
+		return
+	}
+
+	// Not approved: keep what is currently running.
+	instanceSet.Resources = current.Resources
+	instanceSet.Affinity = current.Affinity
+	instanceSet.TopologySpreadConstraints = current.TopologySpreadConstraints
+}
+
 // applyProxyScheduling places the PGBouncer pods. Unlike the postgres
 // instance set, the operator does not force any affinity or topology spread
 // of its own on PGBouncer pods, so the user's policy applies as-is with no

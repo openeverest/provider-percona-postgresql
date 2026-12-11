@@ -144,10 +144,21 @@ func (p *Provider) Sync(c *controller.Context) error {
 		cluster.Spec.InstanceSets = pgv2.PGInstanceSets{{Name: "instance1"}}
 	}
 	cluster.Spec.InstanceSets[0].Replicas = &engineReplicas
-	if engine.Resources != nil {
-		cluster.Spec.InstanceSets[0].Resources = *engine.Resources
+
+	// existingCluster is fetched once and reused below both to gate
+	// disruptive changes to the engine's Pod template (resources,
+	// scheduling) and to resolve the image (resolveEngineImage).
+	var existingCluster *pgv2.PerconaPGCluster
+	if fetched := (&pgv2.PerconaPGCluster{}); c.Get(fetched, c.Name()) == nil {
+		existingCluster = fetched
 	}
-	defaultRequestsToLimits(&cluster.Spec.InstanceSets[0].Resources)
+
+	desiredResources := cluster.Spec.InstanceSets[0].Resources
+	if engine.Resources != nil {
+		desiredResources = *engine.Resources
+	}
+	defaultRequestsToLimits(&desiredResources)
+
 	if engine.Storage != nil {
 		if cluster.Spec.InstanceSets[0].DataVolumeClaimSpec.Resources.Requests == nil {
 			cluster.Spec.InstanceSets[0].DataVolumeClaimSpec.Resources.Requests = corev1.ResourceList{}
@@ -159,10 +170,14 @@ func (p *Provider) Sync(c *controller.Context) error {
 			cluster.Spec.InstanceSets[0].DataVolumeClaimSpec.StorageClassName = engine.Storage.StorageClass
 		}
 	}
+
+	var desiredAffinity *corev1.Affinity
 	if engine.SchedulingPolicy != nil && engine.SchedulingPolicy.Affinity != nil {
-		cluster.Spec.InstanceSets[0].Affinity = engine.SchedulingPolicy.Affinity
+		desiredAffinity = engine.SchedulingPolicy.Affinity
 	}
-	cluster.Spec.InstanceSets[0].TopologySpreadConstraints = instanceSpreadConstraints(engine.SchedulingPolicy, c.Name(), cluster.Spec.InstanceSets[0].Name)
+	desiredSpread := instanceSpreadConstraints(engine.SchedulingPolicy, c.Name(), cluster.Spec.InstanceSets[0].Name)
+	applyEngineInstanceSet(c, &cluster.Spec.InstanceSets[0], desiredResources, desiredAffinity, desiredSpread, existingCluster)
+
 	engineVersion := engine.Version
 	if engineVersion == "" {
 		engineVersion = bundleComponents[common.ComponentEngine]
@@ -172,8 +187,8 @@ func (p *Provider) Sync(c *controller.Context) error {
 		cluster.Spec.PostgresVersion = parsedMajor
 	}
 	existingImage := ""
-	if existing := (&pgv2.PerconaPGCluster{}); c.Get(existing, c.Name()) == nil {
-		existingImage = existing.Spec.Image
+	if existingCluster != nil {
+		existingImage = existingCluster.Spec.Image
 	}
 	gisEnabled, err := engineGISEnabled(engine)
 	if err != nil {

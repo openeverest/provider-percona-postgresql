@@ -18,9 +18,13 @@ import (
 	"testing"
 
 	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -101,6 +105,97 @@ func TestInstanceSpreadConstraints(t *testing.T) {
 		labelInstanceSet: "instance1",
 	}}
 	assert.Equal(t, []corev1.TopologySpreadConstraint{want}, got)
+}
+
+func TestApplyEngineInstanceSet(t *testing.T) {
+	t.Parallel()
+
+	smallResources := corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}}
+	bigResources := corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")}}
+	affinity := &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{}}
+	spread := []corev1.TopologySpreadConstraint{hostnameDefault}
+
+	existingWith := func(resources corev1.ResourceRequirements, affinity *corev1.Affinity, spread []corev1.TopologySpreadConstraint) *pgv2.PerconaPGCluster {
+		return &pgv2.PerconaPGCluster{Spec: pgv2.PerconaPGClusterSpec{
+			InstanceSets: pgv2.PGInstanceSets{{Name: "instance1", Resources: resources, Affinity: affinity, TopologySpreadConstraints: spread}},
+		}}
+	}
+
+	t.Run("new cluster applies directly", func(t *testing.T) {
+		t.Parallel()
+		c := gisTestContext(t, nil)
+		set := &pgv2.PGInstanceSetSpec{}
+		applyEngineInstanceSet(c, set, smallResources, affinity, spread, nil)
+		assert.Equal(t, smallResources, set.Resources)
+		assert.Same(t, affinity, set.Affinity)
+		assert.Equal(t, spread, set.TopologySpreadConstraints)
+		assert.False(t, c.MaintenanceRequested(), "nothing running yet to disrupt")
+	})
+
+	t.Run("unchanged needs no approval", func(t *testing.T) {
+		t.Parallel()
+		c := gisTestContext(t, nil)
+		existing := existingWith(smallResources, affinity, spread)
+		set := &pgv2.PGInstanceSetSpec{}
+		applyEngineInstanceSet(c, set, smallResources, affinity, spread, existing)
+		assert.Equal(t, smallResources, set.Resources)
+		assert.False(t, c.MaintenanceRequested())
+	})
+
+	t.Run("changed resources on an existing cluster are held without approval", func(t *testing.T) {
+		t.Parallel()
+		c := gisTestContext(t, nil)
+		existing := existingWith(smallResources, nil, nil)
+		set := &pgv2.PGInstanceSetSpec{}
+		applyEngineInstanceSet(c, set, bigResources, nil, nil, existing)
+		assert.Equal(t, smallResources, set.Resources, "kept the running resources until approved")
+		assert.True(t, c.MaintenanceRequested())
+		pending := c.GetPendingMaintenance()
+		require.Len(t, pending, 1)
+		assert.Equal(t, controller.MaintenanceRollingRestart, pending[0].Severity)
+		assert.Equal(t, engineInstanceSetToken, pending[0].ApprovalToken)
+	})
+
+	t.Run("changed affinity on an existing cluster is held without approval", func(t *testing.T) {
+		t.Parallel()
+		c := gisTestContext(t, nil)
+		existing := existingWith(smallResources, nil, nil)
+		set := &pgv2.PGInstanceSetSpec{}
+		applyEngineInstanceSet(c, set, smallResources, affinity, nil, existing)
+		assert.Nil(t, set.Affinity, "kept the running affinity until approved")
+		assert.True(t, c.MaintenanceRequested())
+	})
+
+	t.Run("changed topology spread constraints on an existing cluster is held without approval", func(t *testing.T) {
+		t.Parallel()
+		c := gisTestContext(t, nil)
+		existing := existingWith(smallResources, nil, nil)
+		set := &pgv2.PGInstanceSetSpec{}
+		applyEngineInstanceSet(c, set, smallResources, nil, spread, existing)
+		assert.Nil(t, set.TopologySpreadConstraints, "kept the running spread constraints until approved")
+		assert.True(t, c.MaintenanceRequested())
+	})
+
+	t.Run("approved change applies", func(t *testing.T) {
+		t.Parallel()
+		c := gisTestContext(t, &corev1alpha1.MaintenanceSpec{Approved: engineInstanceSetToken})
+		existing := existingWith(smallResources, nil, nil)
+		set := &pgv2.PGInstanceSetSpec{}
+		applyEngineInstanceSet(c, set, bigResources, affinity, spread, existing)
+		assert.Equal(t, bigResources, set.Resources)
+		assert.Same(t, affinity, set.Affinity)
+		assert.Equal(t, spread, set.TopologySpreadConstraints)
+	})
+
+	t.Run("standing tolerance auto-approves a rolling restart", func(t *testing.T) {
+		t.Parallel()
+		c := gisTestContext(t, &corev1alpha1.MaintenanceSpec{AutoApproveUpTo: controller.MaintenanceRollingRestart})
+		existing := existingWith(smallResources, nil, nil)
+		set := &pgv2.PGInstanceSetSpec{}
+		applyEngineInstanceSet(c, set, bigResources, nil, nil, existing)
+		assert.Equal(t, bigResources, set.Resources)
+		assert.False(t, c.MaintenanceRequested() && len(c.GetPendingMaintenance()) > 0)
+	})
 }
 
 func TestApplyProxyScheduling(t *testing.T) {
