@@ -296,16 +296,28 @@ exporter metrics endpoint on every `postgresql` and `pgbouncer` component.
 - **Metrics backends** (for example the `prometheus` and `victoriametrics` classes) run a
   `postgres_exporter` sidecar next to every PostgreSQL pod and a `pgbouncer_exporter` sidecar
   next to every PgBouncer pod while one of the instance's destinations requires metrics. The
-  sidecars serve on the `metrics` port (9187 and 9127) and log in as the `everest-monitor`
-  superuser, whose credentials the operator generates in the
-  `<instance>-pguser-everest-monitor` Secret. PgBouncer lists it in `stats_users` and
-  authenticates admin-console logins against the `postgres` database (`auth_dbname`). The
-  images are pinned by the `postgresExporter` and `pgbouncerExporter` component types in
-  [definition/versions.yaml](definition/versions.yaml). The provider publishes each
-  component's endpoint in `status.monitoring.sources` once it has a ready pod, and the class's
-  extension creates the scrape resources. Adding or removing the sidecars restarts the pods one
-  at a time. The `everest-monitor` role stays in PostgreSQL after metrics are turned off; the
-  operator does not drop roles removed from its spec.
+  sidecars serve on the `metrics` port (9187 and 9127) and log in as `everest-monitor`, a
+  non-superuser role granted `pg_monitor` and `pg_read_all_data`. PgBouncer lists it in
+  `stats_users` and authenticates admin-console logins against the `postgres` database
+  (`auth_dbname`). The images are pinned by the `postgresExporter` and `pgbouncerExporter`
+  component types in [definition/versions.yaml](definition/versions.yaml). The provider
+  publishes each component's endpoint in `status.monitoring.sources` once it has a ready pod,
+  and the class's extension creates the scrape resources. Adding or removing the sidecars
+  restarts the pods one at a time.
+
+- **Monitoring agents that connect to PostgreSQL** (a class requiring `connection`) use the same
+  `everest-monitor` role. The provider owns the `<instance>-monitoring-monitor`
+  `kubernetes.io/basic-auth` Secret, publishes it as the `monitor` credential profile, and
+  publishes a connection endpoint for each PostgreSQL pod with the CA and TLS requirement.
+  Editing the Secret's `password` rotates the database password through an idempotent provider
+  Job. The role is disabled and the Secret deleted after neither metrics nor a monitoring
+  connection is needed.
+
+  The Percona operator's user API can apply `ALTER ROLE` options but cannot grant membership in
+  `pg_monitor`. The provider therefore uses an Instance-owned setup Job to create or update the
+  role, explicitly removes all superuser capabilities, grants the two read-only monitoring
+  roles, and applies the password. This also safely migrates the previous `everest-monitor`
+  superuser and its operator-generated Secret on upgrade.
 
 `kubectl get monitoringbindings` lists one binding per destination entry, and the
 instance's `MonitoringConfigured` condition reports whether every entry is configured.

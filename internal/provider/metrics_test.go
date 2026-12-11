@@ -13,6 +13,7 @@ import (
 	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -41,6 +42,7 @@ func metricsTestScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	s := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(s))
+	require.NoError(t, batchv1.AddToScheme(s))
 	require.NoError(t, corev1alpha1.AddToScheme(s))
 	require.NoError(t, monitoringv1alpha1.AddToScheme(s))
 	require.NoError(t, pgv2.AddToScheme(s))
@@ -64,8 +66,11 @@ func metricsTestProvider() *corev1alpha1.Provider {
 			Monitoring: &corev1alpha1.ProviderMonitoring{
 				Integrations: map[string]corev1alpha1.MonitoringIntegration{"pmm": {AgentVersions: ">=3.0.0 <4.0.0"}},
 				ComponentTypes: map[string]corev1alpha1.MonitoringComponentType{
-					componentTypePostgreSQL: {Metrics: corev1alpha1.MetricsSourceExporter},
-					componentTypePGBouncer:  {Metrics: corev1alpha1.MetricsSourceExporter},
+					componentTypePostgreSQL: {
+						Metrics:    corev1alpha1.MetricsSourceExporter,
+						Connection: corev1alpha1.ConnectionSupported,
+					},
+					componentTypePGBouncer: {Metrics: corev1alpha1.MetricsSourceExporter},
 				},
 			},
 		},
@@ -80,6 +85,17 @@ func metricsClass(name string) *monitoringv1alpha1.MonitoringClass {
 		Spec: monitoringv1alpha1.MonitoringClassSpec{
 			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
 				Requires: monitoringv1alpha1.SourceRequirements{Metrics: true},
+			},
+		},
+	}
+}
+
+func connectionClass(name string) *monitoringv1alpha1.MonitoringClass {
+	return &monitoringv1alpha1.MonitoringClass{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Spec: monitoringv1alpha1.MonitoringClassSpec{
+			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
+				Requires: monitoringv1alpha1.SourceRequirements{Connection: true},
 			},
 		},
 	}
@@ -188,14 +204,7 @@ func TestConfigureMetricsExportersRendersBothExporters(t *testing.T) {
 
 	require.NoError(t, configureMetricsExporters(c, cluster))
 
-	assert.Equal(t, []upstreamv1beta1.PostgresUserSpec{
-		{Name: defaultUsername},
-		{
-			Name:     "everest-monitor",
-			Options:  "SUPERUSER",
-			Password: &upstreamv1beta1.PostgresPasswordSpec{Type: upstreamv1beta1.PostgresPasswordTypeAlphaNumeric},
-		},
-	}, cluster.Spec.Users)
+	assert.Equal(t, []upstreamv1beta1.PostgresUserSpec{{Name: defaultUsername}}, cluster.Spec.Users)
 
 	require.Len(t, cluster.Spec.InstanceSets[0].Sidecars, 1)
 	pg := cluster.Spec.InstanceSets[0].Sidecars[0]
@@ -204,8 +213,8 @@ func TestConfigureMetricsExportersRendersBothExporters(t *testing.T) {
 	assert.Equal(t, []string{"--web.listen-address=:9187"}, pg.Args)
 	assert.Equal(t, []corev1.EnvVar{
 		{Name: "DATA_SOURCE_URI", Value: "127.0.0.1:5433/postgres?sslmode=require"},
-		secretEnv("DATA_SOURCE_USER", "orders-pguser-everest-monitor", "user"),
-		secretEnv("DATA_SOURCE_PASS", "orders-pguser-everest-monitor", "password"),
+		secretEnv("DATA_SOURCE_USER", "orders-monitoring-monitor", "username"),
+		secretEnv("DATA_SOURCE_PASS", "orders-monitoring-monitor", "password"),
 	}, pg.Env)
 	assert.Equal(t, []corev1.ContainerPort{{Name: "metrics", ContainerPort: 9187, Protocol: corev1.ProtocolTCP}}, pg.Ports)
 
@@ -219,8 +228,8 @@ func TestConfigureMetricsExportersRendersBothExporters(t *testing.T) {
 		"--web.listen-address=:9127",
 	}, pgb.Args)
 	assert.Equal(t, []corev1.EnvVar{
-		secretEnv("PGUSER", "orders-pguser-everest-monitor", "user"),
-		secretEnv("PGPASSWORD", "orders-pguser-everest-monitor", "password"),
+		secretEnv("PGUSER", "orders-monitoring-monitor", "username"),
+		secretEnv("PGPASSWORD", "orders-monitoring-monitor", "password"),
 	}, pgb.Env)
 	assert.Equal(t, []corev1.ContainerPort{{Name: "metrics", ContainerPort: 9127, Protocol: corev1.ProtocolTCP}}, pgb.Ports)
 	assert.Equal(t, map[string]string{"stats_users": "everest-monitor", "auth_dbname": "postgres"}, bouncer.Config.Global)
@@ -360,6 +369,8 @@ func TestMonitoringSources(t *testing.T) {
 			got, err := p.MonitoringSources(c)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got.Metrics)
+			assert.Empty(t, got.Credentials)
+			assert.Empty(t, got.Connections)
 		})
 	}
 

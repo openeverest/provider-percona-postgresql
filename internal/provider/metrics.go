@@ -3,9 +3,9 @@ package provider
 import (
 	"fmt"
 
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
-	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
@@ -21,12 +21,6 @@ const (
 	pgbouncerExporterPort          = 9127
 	metricsPortName                = "metrics"
 	metricsPath                    = "/metrics"
-
-	// monitorUsername is the login both exporters use. The operator reserves
-	// "monitor" for PMM and only creates it while PMM is enabled, and it
-	// applies user options with ALTER ROLE, which cannot grant pg_monitor, so
-	// this is a superuser like the operator's own PMM user.
-	monitorUsername = "everest-monitor"
 
 	// The PgBouncer admin console has no backing database to run auth_query
 	// in, so it is pointed at "postgres", where the operator installs the
@@ -50,12 +44,6 @@ var metricsExporterResources = corev1.ResourceRequirements{
 		corev1.ResourceCPU:    resource.MustParse("50m"),
 		corev1.ResourceMemory: resource.MustParse("64Mi"),
 	},
-}
-
-// monitorUserSecretName is the Secret the operator generates for the monitor
-// user, following its <cluster>-pguser-<user> convention.
-func monitorUserSecretName(clusterName string) string {
-	return clusterName + "-pguser-" + monitorUsername
 }
 
 // configureMetricsExporters runs postgres_exporter next to every PostgreSQL
@@ -90,14 +78,7 @@ func configureMetricsExporters(c *controller.Context, cluster *pgv2.PerconaPGClu
 		runAsUser = new(exporterUID)
 	}
 
-	secretName := monitorUserSecretName(c.Name())
-	cluster.Spec.Users = append(cluster.Spec.Users, upstreamv1beta1.PostgresUserSpec{
-		Name:    monitorUsername,
-		Options: "SUPERUSER",
-		Password: &upstreamv1beta1.PostgresPasswordSpec{
-			Type: upstreamv1beta1.PostgresPasswordTypeAlphaNumeric,
-		},
-	})
+	secretName := monitorSecretName(c.Name())
 
 	postgresPort := defaultPostgresPort
 	if cluster.Spec.Port != nil {
@@ -177,8 +158,8 @@ func postgresExporterSidecar(image, secretName string, port int32, runAsUser *in
 		[]string{fmt.Sprintf("--web.listen-address=:%d", postgresExporterPort)},
 		[]corev1.EnvVar{
 			{Name: "DATA_SOURCE_URI", Value: fmt.Sprintf("127.0.0.1:%d/postgres?sslmode=require", port)},
-			secretEnv("DATA_SOURCE_USER", secretName, "user"),
-			secretEnv("DATA_SOURCE_PASS", secretName, "password"),
+			secretEnv("DATA_SOURCE_USER", secretName, corev1alpha1.CredentialSecretKeyUsername),
+			secretEnv("DATA_SOURCE_PASS", secretName, corev1alpha1.CredentialSecretKeyPassword),
 		},
 	)
 }
@@ -194,8 +175,8 @@ func pgbouncerExporterSidecar(image, secretName string, port int32, runAsUser *i
 		// libpq-style variables fill in the login the connection string
 		// leaves out.
 		[]corev1.EnvVar{
-			secretEnv("PGUSER", secretName, "user"),
-			secretEnv("PGPASSWORD", secretName, "password"),
+			secretEnv("PGUSER", secretName, corev1alpha1.CredentialSecretKeyUsername),
+			secretEnv("PGPASSWORD", secretName, corev1alpha1.CredentialSecretKeyPassword),
 		},
 	)
 }
