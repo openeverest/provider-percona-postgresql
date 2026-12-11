@@ -39,11 +39,11 @@ type PgBackupConfig struct {
 }
 
 // PgRestoreConfig describes the configuration accepted by Restore CRs that
-// target this class (spec.config). Add fields the user can set per restore.
+// target this class (spec.parameters). Add fields the user can set per restore.
 type PgRestoreConfig struct{}
 
-// PgPITRConfig describes the per-storage PITR custom config exposed to
-// Instance.spec.backup.storages[].pitr.config. Add fields a provider needs
+// PgPITRConfig describes the per-storage PITR parameters exposed to
+// Instance.spec.backup.storages[].pitr.parameters. Add fields a provider needs
 // to fine-tune its PITR pipeline (WAL archiving settings, etc.).
 type PgPITRConfig struct {
 	// ArchiveTimeoutSeconds controls the archive_timeout parameter for WAL segment
