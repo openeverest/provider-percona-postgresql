@@ -77,8 +77,6 @@ spec:
           auth_dbname: postgres
   users:
     - name: postgres
-    - name: everest-monitor
-      options: SUPERUSER
   pmm:
     enabled: true
     serverHost: pmm-it.example.com
@@ -105,6 +103,21 @@ metadata:
 type: Opaque
 data:
   PMM_SERVER_TOKEN: YWJjZGVm
+---
+# The exporters consume an Instance-owned credential for the provider-managed
+# non-superuser monitoring role.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pg-bindings-monitoring-monitor
+  ownerReferences:
+    - apiVersion: core.openeverest.io/v1alpha1
+      kind: Instance
+      name: pg-bindings
+      controller: true
+type: kubernetes.io/basic-auth
+data:
+  username: ZXZlcmVzdC1tb25pdG9y
 ---
 apiVersion: core.openeverest.io/v1alpha1
 kind: Instance
