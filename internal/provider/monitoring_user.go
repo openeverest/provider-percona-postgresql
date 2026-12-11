@@ -80,11 +80,14 @@ func syncMonitoringUser(c *controller.Context, cluster *pgv2.PerconaPGCluster) e
 	}
 
 	if required {
-		secret, err := applyMonitorSecret(c)
-		if err != nil {
+		if err := applyMonitorSecret(c); err != nil {
 			return err
 		}
-		job := monitorRoleJob(c, cluster, monitorRoleEnableAction, secret.Data[corev1alpha1.CredentialSecretKeyPassword])
+		revision, err := monitorSecretRevision(c)
+		if err != nil || revision == "" {
+			return err
+		}
+		job := monitorRoleJob(c, cluster, monitorRoleEnableAction, revision)
 		if err := c.Apply(job); err != nil {
 			return fmt.Errorf("apply monitoring role Job %q: %w", job.Name, err)
 		}
@@ -126,7 +129,7 @@ func syncMonitoringUser(c *controller.Context, cluster *pgv2.PerconaPGCluster) e
 		return deleteObsoleteMonitorJobs(c, "")
 	}
 
-	job := monitorRoleJob(c, cluster, monitorRoleDisableAction, nil)
+	job := monitorRoleJob(c, cluster, monitorRoleDisableAction, "cleanup")
 	if err := c.Apply(job); err != nil {
 		return fmt.Errorf("apply monitoring role cleanup Job %q: %w", job.Name, err)
 	}
@@ -178,11 +181,11 @@ func monitoringUserRequired(c *controller.Context) (bool, error) {
 	return req.Metrics.Else(current) || req.Connections.Else(current), nil
 }
 
-func applyMonitorSecret(c *controller.Context) (*corev1.Secret, error) {
+func applyMonitorSecret(c *controller.Context) error {
 	live := &corev1.Secret{}
 	exists, err := c.Exists(live, monitorSecretName(c.Name()))
 	if err != nil {
-		return nil, fmt.Errorf("get monitoring Secret: %w", err)
+		return fmt.Errorf("get monitoring Secret: %w", err)
 	}
 	password := live.Data[corev1alpha1.CredentialSecretKeyPassword]
 	if !exists || len(password) == 0 {
@@ -198,13 +201,13 @@ func applyMonitorSecret(c *controller.Context) (*corev1.Secret, error) {
 		},
 	}
 	if err := c.Apply(secret); err != nil {
-		return nil, fmt.Errorf("apply monitoring Secret %q: %w", secret.Name, err)
+		return fmt.Errorf("apply monitoring Secret %q: %w", secret.Name, err)
 	}
-	return secret, nil
+	return nil
 }
 
-func monitorRoleJob(c *controller.Context, cluster *pgv2.PerconaPGCluster, action string, password []byte) *batchv1.Job {
-	name := monitorRoleJobName(c.Name(), action, password, cluster.Spec.Image)
+func monitorRoleJob(c *controller.Context, cluster *pgv2.PerconaPGCluster, action, revision string) *batchv1.Job {
+	name := monitorRoleJobName(c.Name(), action, revision, cluster.Spec.Image)
 	sql := monitorRoleEnableSQL
 	env := monitorRoleEnv(c, true)
 	if action == monitorRoleDisableAction {
@@ -279,9 +282,8 @@ func secretKeySelector(secret, key string) *corev1.EnvVarSource {
 	}}
 }
 
-func monitorRoleJobName(instance, action string, password []byte, image string) string {
-	input := append([]byte(monitorRoleJobVersion+"\x00"+action+"\x00"+image+"\x00"), password...)
-	sum := sha256.Sum256(input)
+func monitorRoleJobName(instance, action, revision, image string) string {
+	sum := sha256.Sum256([]byte(monitorRoleJobVersion + "\x00" + action + "\x00" + image + "\x00" + revision))
 	suffix := action + "-" + hex.EncodeToString(sum[:])[:8]
 	prefix := instance + "-monitor-role-"
 	maxPrefix := monitorJobNameMax - len(suffix) - 1
@@ -345,14 +347,25 @@ func monitorRoleReady(c *controller.Context, cluster *pgv2.PerconaPGCluster) (bo
 	if !found {
 		return false, nil
 	}
-	password := secret.Data[corev1alpha1.CredentialSecretKeyPassword]
 	job, err := jobFromClient(c, monitorRoleJobName(
-		c.Name(), monitorRoleEnableAction, password, cluster.Spec.Image,
+		c.Name(), monitorRoleEnableAction, secret.ResourceVersion, cluster.Spec.Image,
 	))
 	if err != nil {
 		return false, err
 	}
 	return monitorJobComplete(job), nil
+}
+
+func monitorSecretRevision(c *controller.Context) (string, error) {
+	secret := &corev1.Secret{}
+	found, err := c.Exists(secret, monitorSecretName(c.Name()))
+	if err != nil {
+		return "", fmt.Errorf("get monitoring Secret: %w", err)
+	}
+	if !found {
+		return "", nil
+	}
+	return secret.ResourceVersion, nil
 }
 
 func monitorConnectionPublished(in *corev1alpha1.Instance) bool {

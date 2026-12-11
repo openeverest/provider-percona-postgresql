@@ -35,8 +35,10 @@ func TestSyncMonitoringUserCreatesInstanceOwnedRoleInputs(t *testing.T) {
 	assert.True(t, metav1.IsControlledBy(secret, c.Instance()))
 
 	job := &batchv1.Job{}
+	secret = &corev1.Secret{}
+	require.NoError(t, c.Get(secret, monitorSecretName(c.Instance().Name)))
 	name := monitorRoleJobName(c.Name(), monitorRoleEnableAction,
-		secret.Data[corev1alpha1.CredentialSecretKeyPassword], cluster.Spec.Image)
+		secret.ResourceVersion, cluster.Spec.Image)
 	require.NoError(t, c.Get(job, name))
 	assert.True(t, metav1.IsControlledBy(job, c.Instance()))
 	require.Len(t, job.Spec.Template.Spec.Containers, 1)
@@ -55,8 +57,9 @@ func TestSyncMonitoringUserKeepsPasswordAcrossReconciles(t *testing.T) {
 	password := []byte("kept-password")
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      monitorSecretName(pmmTestInstance),
-			Namespace: pmmTestNamespace,
+			Name:            monitorSecretName(pmmTestInstance),
+			Namespace:       pmmTestNamespace,
+			ResourceVersion: "42",
 		},
 		Data: map[string][]byte{
 			corev1alpha1.CredentialSecretKeyUsername: []byte(monitorUsername),
@@ -87,10 +90,16 @@ func TestMonitoringSourcesPublishCompletedMonitoringRole(t *testing.T) {
 			corev1alpha1.CredentialSecretKeyPassword: password,
 		},
 	}
+	live := liveClusterWithoutExporters()
+	live.Status.Postgres.Ready = 3
+	c := newMetricsTestContext(t, monitoredInstance("releem"),
+		connectionClass("releem"), extensionBinding("releem"), live, secret)
+	storedSecret := &corev1.Secret{}
+	require.NoError(t, c.Get(storedSecret, monitorSecretName(pmmTestInstance)))
 	job := &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: monitorRoleJobName(
-				pmmTestInstance, monitorRoleEnableAction, password, liveClusterWithoutExporters().Spec.Image,
+				pmmTestInstance, monitorRoleEnableAction, storedSecret.ResourceVersion, live.Spec.Image,
 			),
 			Namespace: pmmTestNamespace,
 		},
@@ -99,10 +108,7 @@ func TestMonitoringSourcesPublishCompletedMonitoringRole(t *testing.T) {
 			Status: corev1.ConditionTrue,
 		}}},
 	}
-	live := liveClusterWithoutExporters()
-	live.Status.Postgres.Ready = 3
-	c := newMetricsTestContext(t, monitoredInstance("releem"),
-		connectionClass("releem"), extensionBinding("releem"), live, secret, job)
+	require.NoError(t, c.Client().Create(c.Context(), job))
 
 	got, err := New().MonitoringSources(c)
 	require.NoError(t, err)
@@ -168,7 +174,7 @@ func TestSyncMonitoringUserDisablesRoleAndDeletesSecrets(t *testing.T) {
 
 	require.NoError(t, syncMonitoringUser(c, cluster))
 	job := &batchv1.Job{}
-	name := monitorRoleJobName(c.Name(), monitorRoleDisableAction, nil, cluster.Spec.Image)
+	name := monitorRoleJobName(c.Name(), monitorRoleDisableAction, "cleanup", cluster.Spec.Image)
 	require.NoError(t, c.Get(job, name))
 	assert.NotContains(t, job.Spec.Template.Spec.Containers[0].Args[0], "MONITOR_PASSWORD")
 	assert.Contains(t, job.Spec.Template.Spec.Containers[0].Args[0], "NOLOGIN")
@@ -200,7 +206,7 @@ func envName(vars []corev1.EnvVar, name string) corev1.EnvVar {
 
 func TestMonitorRoleJobNameFitsKubernetesLimit(t *testing.T) {
 	name := monitorRoleJobName(
-		strings.Repeat("a", 63), monitorRoleEnableAction, []byte("password"), "percona/postgresql",
+		strings.Repeat("a", 63), monitorRoleEnableAction, "42", "percona/postgresql",
 	)
 	assert.LessOrEqual(t, len(name), monitorJobNameMax)
 }
