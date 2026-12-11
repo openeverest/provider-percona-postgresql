@@ -3,12 +3,14 @@ package provider
 import (
 	"fmt"
 
+	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
+	"github.com/openeverest/provider-percona-postgresql/definition"
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
 )
 
@@ -30,7 +32,63 @@ func (p *Provider) MonitoringSources(c *controller.Context) (*corev1alpha1.Monit
 	if hasPGBouncerExporter(cluster) && cluster.Status.PGBouncer.Ready > 0 {
 		s.Metrics = append(s.Metrics, metricsEndpoint(c, common.ComponentProxy, componentTypePGBouncer))
 	}
+	req, err := c.RequiredSources()
+	if err != nil {
+		return nil, err
+	}
+	if req.Connections.Else(monitorConnectionPublished(c.Instance())) {
+		ready, err := monitorRoleReady(c, cluster)
+		if err != nil {
+			return nil, err
+		}
+		if ready && cluster.Status.Postgres.Ready > 0 {
+			credentials, connections, err := monitoringConnectionSources(c, cluster)
+			if err != nil {
+				return nil, err
+			}
+			s.Credentials = credentials
+			s.Connections = connections
+		}
+	}
 	return s, nil
+}
+
+func monitoringConnectionSources(
+	c *controller.Context,
+	cluster *pgv2.PerconaPGCluster,
+) ([]corev1alpha1.MonitoringCredential, []corev1alpha1.ConnectionEndpoint, error) {
+	tls, err := tlsParameters(c.Instance())
+	if err != nil {
+		return nil, nil, err
+	}
+	port := defaultPostgresPort
+	if cluster.Spec.Port != nil {
+		port = *cluster.Spec.Port
+	}
+	return []corev1alpha1.MonitoringCredential{{
+			Profile:   corev1alpha1.CredentialProfileMonitor,
+			SecretRef: commonv1alpha1.SecretRef{Name: monitorSecretName(c.Name())},
+		}},
+		[]corev1alpha1.ConnectionEndpoint{{
+			Component: common.ComponentEngine,
+			PodSelector: map[string]string{
+				controller.InstanceLabel:  c.Name(),
+				controller.ComponentLabel: common.ComponentEngine,
+			},
+			Container: containerDatabase,
+			Port:      intstr.FromInt32(port),
+			TLS: &corev1alpha1.ConnectionTLS{
+				Required: tls.Mode == definition.TLSModeRequire,
+				CA: &commonv1alpha1.CABundleSource{SecretKeyRef: &commonv1alpha1.SecretKeyRef{
+					Name: clientCertificateSecretName(c, tls),
+					Key:  caKey,
+				}},
+			},
+			Auth: &corev1alpha1.MetricsEndpointAuth{
+				CredentialProfile: corev1alpha1.CredentialProfileMonitor,
+			},
+		}},
+		nil
 }
 
 // metricsEndpoint is where the exporter of a component listens. The runtime

@@ -14,5 +14,9 @@ integrations:
 componentTypes:
     postgresql:
         metrics: Exporter
+        # The provider creates the everest-monitor role and publishes an
+        # Instance-owned username/password Secret while a monitoring class
+        # requires either metrics or native connections.
+        connection: Supported
     pgbouncer:
         metrics: Exporter

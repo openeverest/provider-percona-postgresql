@@ -261,6 +261,7 @@ spec:
       pgbouncer:
         metrics: Exporter
       postgresql:
+        connection: Supported
         metrics: Exporter
     integrations:
       pmm:
