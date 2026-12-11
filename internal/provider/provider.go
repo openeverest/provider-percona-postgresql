@@ -15,6 +15,7 @@ import (
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -55,6 +56,7 @@ func New() *Provider {
 		ProviderName: common.ProviderName,
 		SchemeFuncs: []func(*runtime.Scheme) error{
 			pgv2.AddToScheme,
+			batchv1.AddToScheme,
 			// StatefulSets and Deployments are read to tell whether the
 			// cluster has rolled out, EndpointSlices whether it has a primary.
 			appsv1.AddToScheme,
@@ -62,6 +64,10 @@ func New() *Provider {
 		},
 		WatchConfigs: []controller.WatchConfig{
 			controller.WatchOwned(&pgv2.PerconaPGCluster{}),
+			controller.WatchOwned(&batchv1.Job{}),
+			// Rotate the database password when the Instance-owned monitoring
+			// Secret changes.
+			controller.WatchOwned(&corev1.Secret{}),
 			// Watch operator backups so the PITR window published by
 			// BackupStorageStatuses refreshes as the operator stamps
 			// latestRestorableTime on them. Operator backups are not owned by
@@ -284,6 +290,9 @@ func (p *Provider) Sync(c *controller.Context) error {
 		},
 	}
 	if err := configureMetricsExporters(c, cluster); err != nil {
+		return err
+	}
+	if err := syncMonitoringUser(c, cluster); err != nil {
 		return err
 	}
 
