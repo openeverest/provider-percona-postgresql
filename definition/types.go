@@ -13,7 +13,7 @@ type Parameters struct {
 }
 
 // TLSMode controls whether the instance accepts non-TLS connections.
-// +enum
+// +kubebuilder:validation:Enum=preferTLS;requireTLS
 type TLSMode string
 
 const (

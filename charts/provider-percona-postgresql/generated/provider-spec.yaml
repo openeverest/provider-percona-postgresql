@@ -322,6 +322,9 @@ spec:
             mode:
               default: preferTLS
               description: Mode controls whether non-TLS connections are rejected.
+              enum:
+                - preferTLS
+                - requireTLS
               type: string
             rootCASecretName:
               description: |-
