@@ -16,6 +16,8 @@ spec:
       replicas: 1
   parameters:
     tls:
-      # kind defaults to Issuer, which the operator would take over.
+      # kind defaults to ClusterIssuer; set it explicitly to Issuer, which
+      # the operator would take over, to exercise the rejection.
       issuer:
         name: company-ca
+        kind: Issuer
