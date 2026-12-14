@@ -777,6 +777,41 @@ func TestStatusConnectionDetails(t *testing.T) {
 	}
 }
 
+// TestStatusConnectionDetailsCustomSecretName covers a cluster whose postgres
+// user's Secret has another name than the operator's default, e.g. one
+// adopted from OpenEverest v1 with everest-secrets-<name>. The connection
+// details must still be read from that Secret.
+func TestStatusConnectionDetailsCustomSecretName(t *testing.T) {
+	t.Parallel()
+
+	const customSecretName = "everest-secrets-my-pg"
+	cluster := readyCluster(func(cluster *pgv2.PerconaPGCluster) {
+		cluster.Spec.Users = []upstreamv1beta1.PostgresUserSpec{
+			{Name: "postgres", SecretName: upstreamv1beta1.PostgresIdentifier(customSecretName)},
+		}
+	})
+	customSecret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: customSecretName, Namespace: statusTestNamespace},
+		Data: map[string][]byte{
+			"user":           []byte("postgres"),
+			"password":       []byte("custom-secret"),
+			"host":           []byte("my-pg-primary.db.svc"),
+			"uri":            []byte("postgresql://postgres:custom-secret@my-pg-primary.db.svc:5432/postgres"),
+			"pgbouncer-host": []byte(statusTestHost),
+			"pgbouncer-uri":  []byte("postgresql://postgres:custom-secret@" + statusTestHost + ":5432/postgres"),
+		},
+	}
+
+	objs := append(rolledOut(), cluster, customSecret)
+	got, err := observeStatus(statusContext(t, statusInstanceSpec(), nil, objs...))
+	require.NoError(t, err)
+	require.True(t, got.Converged, "message: %s", got.Message)
+
+	assert.Equal(t, "postgres", got.ConnectionDetails.Username)
+	assert.Equal(t, "custom-secret", got.ConnectionDetails.Password)
+	assert.Equal(t, "postgresql://postgres:custom-secret@"+statusTestHost+":5432/postgres?sslmode=require", got.ConnectionDetails.URI)
+}
+
 func TestRolloutWait(t *testing.T) {
 	t.Parallel()
 

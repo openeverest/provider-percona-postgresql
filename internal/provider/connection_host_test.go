@@ -5,8 +5,10 @@ import (
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
+	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func clusterWithPGBouncerExpose(exposeType string) *pgv2.PerconaPGCluster {
@@ -58,6 +60,39 @@ func TestReplaceURIHost_KeepsURIWhenUnparseable(t *testing.T) {
 
 	assert.Equal(t, "://bad", replaceURIHost("://bad", "203.0.113.10"))
 	assert.Empty(t, replaceURIHost("", "203.0.113.10"))
+}
+
+func TestPostgresUserSecretName(t *testing.T) {
+	t.Parallel()
+
+	clusterWithSecretName := func(name string) *pgv2.PerconaPGCluster {
+		cluster := &pgv2.PerconaPGCluster{ObjectMeta: metav1.ObjectMeta{Name: "my-pg"}}
+		cluster.Spec.Users = []upstreamv1beta1.PostgresUserSpec{
+			{Name: "postgres", SecretName: upstreamv1beta1.PostgresIdentifier(name)},
+		}
+		return cluster
+	}
+
+	t.Run("explicit secretName wins over the operator's default", func(t *testing.T) {
+		t.Parallel()
+		cluster := clusterWithSecretName("everest-secrets-my-pg")
+		assert.Equal(t, "everest-secrets-my-pg", explicitPostgresUserSecretName(cluster))
+		assert.Equal(t, "everest-secrets-my-pg", postgresUserSecretName(cluster))
+	})
+
+	t.Run("no secretName falls back to the operator's default", func(t *testing.T) {
+		t.Parallel()
+		cluster := clusterWithSecretName("")
+		assert.Empty(t, explicitPostgresUserSecretName(cluster))
+		assert.Equal(t, "my-pg-pguser-postgres", postgresUserSecretName(cluster))
+	})
+
+	t.Run("no users at all falls back to the operator's default", func(t *testing.T) {
+		t.Parallel()
+		cluster := &pgv2.PerconaPGCluster{ObjectMeta: metav1.ObjectMeta{Name: "my-pg"}}
+		assert.Empty(t, explicitPostgresUserSecretName(cluster))
+		assert.Equal(t, "my-pg-pguser-postgres", postgresUserSecretName(cluster))
+	})
 }
 
 func TestApplyServiceExpose(t *testing.T) {

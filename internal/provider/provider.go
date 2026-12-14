@@ -172,8 +172,10 @@ func (p *Provider) Sync(c *controller.Context) error {
 		cluster.Spec.PostgresVersion = parsedMajor
 	}
 	existingImage := ""
+	existingUserSecretName := ""
 	if existing := (&pgv2.PerconaPGCluster{}); c.Get(existing, c.Name()) == nil {
 		existingImage = existing.Spec.Image
+		existingUserSecretName = explicitPostgresUserSecretName(existing)
 	}
 	gisEnabled, err := engineGISEnabled(engine)
 	if err != nil {
@@ -281,6 +283,13 @@ func (p *Provider) Sync(c *controller.Context) error {
 			Name: defaultUsername,
 			// need to specify it in oder to have secrets generated and pgbouncer-uri populated
 			Databases: []upstreamv1beta1.PostgresIdentifier{"postgres"},
+			// Carry forward an existing secretName so a cluster adopted from
+			// OpenEverest v1 (whose field manager previously owned it) keeps
+			// its Secret: once we stop rendering a field, its last value
+			// survives until something else clears it, and the operator
+			// would then regenerate credentials under its own default name.
+			// New clusters leave this empty and get the operator's default.
+			SecretName: upstreamv1beta1.PostgresIdentifier(existingUserSecretName),
 		},
 	}
 	if err := configureMetricsExporters(c, cluster); err != nil {
@@ -377,6 +386,28 @@ func isRestoreRunning(c *controller.Context) (bool, error) {
 	}
 
 	return false, nil
+}
+
+// explicitPostgresUserSecretName returns the Secret name the PerconaPGCluster's
+// spec.users explicitly asks for the postgres user, or "" when it asks for
+// none, in which case the operator applies its own default.
+func explicitPostgresUserSecretName(cluster *pgv2.PerconaPGCluster) string {
+	for _, u := range cluster.Spec.Users {
+		if string(u.Name) == defaultUsername {
+			return string(u.SecretName)
+		}
+	}
+	return ""
+}
+
+// postgresUserSecretName returns the name of the Secret that holds the
+// postgres user's credentials: the explicit one spec.users asks for, or the
+// operator's default <cluster>-pguser-postgres when it asks for none.
+func postgresUserSecretName(cluster *pgv2.PerconaPGCluster) string {
+	if name := explicitPostgresUserSecretName(cluster); name != "" {
+		return name
+	}
+	return cluster.Name + "-pguser-" + defaultUsername
 }
 
 func defaultRequestsToLimits(res *corev1.ResourceRequirements) {
