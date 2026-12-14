@@ -119,6 +119,14 @@ func (p *Provider) Sync(c *controller.Context) error {
 		Spec:       defaultSpec(),
 	}
 
+	// Converge CRVersion onto the running operator only with the owner's
+	// approval: the bump rolls the instance, PgBouncer and pgBackRest pods.
+	crVersion, err := convergedCRVersion(c)
+	if err != nil {
+		return err
+	}
+	cluster.Spec.CRVersion = crVersion
+
 	providerSpec, err := c.ProviderSpec()
 	if err != nil {
 		return err
