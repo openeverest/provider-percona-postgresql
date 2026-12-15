@@ -545,7 +545,8 @@ make dev-down
 
 `make help` lists every target. `make verify` fails when generated files are stale — run
 `make generate` and commit the result — or when the chart is not stamped with the
-OpenEverest the provider is built against (`go tool provider-sdk verify`).
+OpenEverest the provider is built against or with its `appVersion`
+(`go tool provider-sdk verify`).
 
 The provider contract (`Validate` / `Sync` / `Status` / `Cleanup`), RBAC markers, watches,
 code generation, and the backup/restore interfaces are documented once for all providers in
@@ -575,6 +576,22 @@ code generation, and the backup/restore interfaces are documented once for all p
 - **CI** — [.github/workflows/ci.yaml](.github/workflows/ci.yaml) runs lint, build, unit
   tests, generated-file verification, Helm lint, integration suites, and the e2e-cluster
   backup datasource suite on every pull request.
+
+### Releasing
+
+The provider release is the chart's `appVersion`, which `make generate` stamps into the
+Provider's `spec.release.version` and into every BackupClass, both the chart's and those
+the binary embeds. It is committed before the tag, not stamped at release time:
+
+1. `make bump VERSION=X.Y.Z` sets `version` and `appVersion` in `Chart.yaml` and runs
+   `make generate`. Add the `X.Y.x` row to the [compatibility table](#compatibility) if
+   it is a new minor series, commit, and merge it through a pull request. A pre-release
+   (`X.Y.Z-rc1`) needs its own bump commit too.
+2. Tag that commit `vX.Y.Z` and push the tag. `build.yaml` first runs
+   `go tool provider-sdk verify --release --version X.Y.Z` and fails, before building any
+   image, unless the commit is stamped with `X.Y.Z` for a released OpenEverest; then it
+   builds the image, and `release.yaml` runs the same check, publishes the chart and
+   creates the GitHub release.
 
 ## Troubleshooting
 
