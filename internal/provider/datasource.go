@@ -90,6 +90,22 @@ func buildDataSourceBootstrap(c *controller.Context) (*dataSourceBootstrap, *con
 		return nil, nil, nil
 	}
 
+	if ds.Type == backupv1alpha1.DataSourceTypeBackup && ds.Backup != nil && ds.Backup.BackupRef.Name != "" {
+		sourceBackup := &backupv1alpha1.Backup{}
+		if err := c.Get(sourceBackup, ds.Backup.BackupRef.Name); err != nil {
+			if apierrors.IsNotFound(err) {
+				return nil, &controller.RestoreExecutionStatus{
+					State:   backupv1alpha1.RestoreStatePending,
+					Message: "Waiting for source Backup",
+				}, nil
+			}
+			return nil, nil, fmt.Errorf("get source Backup %q: %w", ds.Backup.BackupRef.Name, err)
+		}
+		if sourceBackup.Spec.Origin.Type == backupv1alpha1.BackupOriginTypeExternal {
+			return buildExternalDataSourceBootstrap(c, sourceBackup)
+		}
+	}
+
 	seeding := &backupv1alpha1.Restore{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      c.Name() + controller.DataSourceRestoreNameSuffix,
@@ -142,6 +158,50 @@ func buildDataSourceBootstrap(c *controller.Context) (*dataSourceBootstrap, *con
 		return nil, nil, &controller.DataSourceConfigError{
 			Reason:  dataSourceReasonStorageUnusable,
 			Message: fmt.Sprintf("backup storage %s: %v", storageName, err),
+		}
+	}
+
+	return &dataSourceBootstrap{
+		DataSource: &upstreamv1beta1.DataSource{PGBackRest: &upstreamv1beta1.PGBackRestDataSource{
+			Repo:          r.repo,
+			Stanza:        pgBackRestStanza,
+			Options:       options,
+			Global:        r.global,
+			Configuration: []corev1.VolumeProjection{r.projection},
+		}},
+		CredentialSecret: r.secret,
+	}, nil, nil
+}
+
+// buildExternalDataSourceBootstrap describes how the operator creates the
+// cluster from an External Backup: an ad hoc pgBackRest repository pointing
+// straight at the Backup's storage and path, embedded directly in
+// spec.dataSource exactly like an Instance-origin source. It is never
+// registered as one of the cluster's backup repos.
+func buildExternalDataSourceBootstrap(
+	c *controller.Context,
+	sourceBackup *backupv1alpha1.Backup,
+) (*dataSourceBootstrap, *controller.RestoreExecutionStatus, error) {
+	if sourceBackup.Status.State == backupv1alpha1.BackupStateFailed {
+		return nil, &controller.RestoreExecutionStatus{
+			State:   backupv1alpha1.RestoreStateFailed,
+			Message: "Source Backup failed; cannot restore",
+		}, nil
+	}
+
+	bs, repoPath, label, pending, err := resolveExternalSource(c, sourceBackup)
+	if err != nil || pending != nil {
+		return nil, pending, err
+	}
+
+	repoName := pgBackRestRepoName(0)
+	options := []string{fmt.Sprintf("--set=%s", label), "--type=immediate"}
+
+	r, err := buildPGBackRestS3Repo(c, bs, repoName, repoPath, c.Name()+"-pgbackrest-datasource-creds")
+	if err != nil {
+		return nil, nil, &controller.DataSourceConfigError{
+			Reason:  dataSourceReasonStorageUnusable,
+			Message: fmt.Sprintf("backup storage %s: %v", bs.Name, err),
 		}
 	}
 

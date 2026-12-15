@@ -6,6 +6,7 @@
 #
 # Fields:
 #   displayName/description: human-readable metadata.
+#   supportsImport: advertise backup import capability to BackupImport validation.
 #   backupStorageClasses: the BackupStorageClasses this class can write to,
 #     each with the authentication modes it supports, the parameters it
 #     supports (parametersSchema narrows the storage class's schema) and the
@@ -25,6 +26,7 @@
 
 parametersSchema:
     openAPIV3Schema: PgBackupConfig
+supportsImport: true
 backupStorageClasses:
     - name: s3
       authModes:

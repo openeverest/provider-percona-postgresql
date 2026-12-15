@@ -45,6 +45,19 @@ var _ controller.ProviderInterface = (*Provider)(nil)
 // Provider implements controller.ProviderInterface for the provider-percona-postgresql provider.
 type Provider struct {
 	controller.BaseProvider
+	// client is injected separately from BaseProvider (see SetClient)
+	// because BackupImporter.ImportBackups is called directly by the
+	// reconciler, outside any Context, so it has no other way to read a
+	// BackupStorage's credentials.
+	client client.Client
+}
+
+// SetClient injects the Kubernetes client into the provider.
+// Must be called after reconciler.New() and before r.Start().
+// TODO: this is not great, change the way manager is configured
+// so injection is not necessary.
+func (p *Provider) SetClient(c client.Client) {
+	p.client = c
 }
 
 // New creates a new Provider instance.

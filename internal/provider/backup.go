@@ -3,6 +3,9 @@ package provider
 import (
 	"context"
 	"fmt"
+	"maps"
+	"path"
+	"strings"
 	"time"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
@@ -466,6 +469,29 @@ func resolveBackupSource(
 		}, nil
 	}
 
+	// An External Backup has no operator backup to resolve a repo from; its
+	// data already sits in a BackupStorage at a known path.
+	if sourceBackup.Spec.Origin.Type == backupv1alpha1.BackupOriginTypeExternal {
+		if isSeedingRestore(c, restore) {
+			// A brand new Instance is seeded directly through
+			// spec.dataSource at cluster creation (buildExternalDataSourceBootstrap),
+			// not through a PerconaPGRestore; only validate the source here
+			// so the seeding Restore CR surfaces an early, meaningful status
+			// without adding a repo this path will never use.
+			_, _, _, pending, verr := resolveExternalSource(c, sourceBackup)
+			if verr != nil {
+				return nil, nil, nil, verr
+			}
+			if pending != nil {
+				pending.OperatorRestoreRef = opRef
+				return nil, nil, pending, nil
+			}
+			placeholder := pgBackRestRepoName(0)
+			return &placeholder, nil, nil, nil
+		}
+		return resolveExternalBackupSource(c, sourceBackup, opRef)
+	}
+
 	// Resolve the repo name and backup set label from the source backup's operator backup.
 	repoName, backupSetName, pending, err := resolveRestoreRepoName(c, restore, sourceBackup.Name, opRef)
 	if err != nil {
@@ -501,6 +527,162 @@ func resolveBackupSource(
 	}
 
 	return repoName, options, nil, nil
+}
+
+// resolveExternalSource resolves an External-origin source Backup to the
+// BackupStorage it lives in, the bucket-relative repository path (including
+// the storage's own prefix), and the pgBackRest backup set label to restore,
+// decoded from origin.external.path as "<repoPath>/<label>" (ImportBackups'
+// encoding).
+func resolveExternalSource(
+	c *controller.Context,
+	sourceBackup *backupv1alpha1.Backup,
+) (bs *backupv1alpha1.BackupStorage, repoPath, label string, pending *controller.RestoreExecutionStatus, err error) {
+	external := sourceBackup.Spec.Origin.External
+	if external == nil || external.Path == "" {
+		return nil, "", "", &controller.RestoreExecutionStatus{
+			State:   backupv1alpha1.RestoreStateFailed,
+			Message: "External source Backup is missing origin.external.path",
+		}, nil
+	}
+
+	bs, err = c.BackupStorage(sourceBackup.Spec.StorageRef.Name)
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, "", "", &controller.RestoreExecutionStatus{
+				State:   backupv1alpha1.RestoreStatePending,
+				Message: fmt.Sprintf("Waiting for BackupStorage %q", sourceBackup.Spec.StorageRef.Name),
+			}, nil
+		}
+		return nil, "", "", nil, fmt.Errorf("get BackupStorage %q: %w", sourceBackup.Spec.StorageRef.Name, err)
+	}
+
+	trimmed := strings.Trim(external.Path, "/")
+	relRepoPath := path.Dir(trimmed)
+	if relRepoPath == "." {
+		relRepoPath = ""
+	}
+	label = path.Base(trimmed)
+
+	var storagePrefix string
+	if bs.Spec.Location.ObjectStore != nil {
+		storagePrefix = bs.Spec.Location.ObjectStore.Prefix
+	}
+
+	return bs, path.Join(storagePrefix, relRepoPath), label, nil, nil
+}
+
+// resolveExternalBackupSource restores an External Backup into this
+// Instance's own cluster: it adds (or reuses) a pgBackRest repository
+// pointing at the Backup's storage and path on the live PerconaPGCluster,
+// then pins the restore to its backup set the same way a same-cluster
+// restore does.
+//
+// When this Instance's PerconaPGCluster does not exist yet (seeding a brand
+// new Instance from spec.dataSource), nothing is added to any cluster: the
+// caller discards this function's repo name and instead builds its own ad
+// hoc repository to embed directly into spec.dataSource, because at this
+// point the restore never produces a PerconaPGRestore of its own.
+func resolveExternalBackupSource(
+	c *controller.Context,
+	sourceBackup *backupv1alpha1.Backup,
+	opRef *apicommon.TypedObjectRef,
+) (*string, []string, *controller.RestoreExecutionStatus, error) {
+	bs, repoPath, label, pending, err := resolveExternalSource(c, sourceBackup)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if pending != nil {
+		pending.OperatorRestoreRef = opRef
+		return nil, nil, pending, nil
+	}
+
+	repoName, pending, err := ensureExternalBackupRepo(c, bs, repoPath)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if pending != nil {
+		pending.OperatorRestoreRef = opRef
+		return nil, nil, pending, nil
+	}
+
+	options := []string{fmt.Sprintf("--set=%s", label), "--type=immediate"}
+	return &repoName, options, nil, nil
+}
+
+// ensureExternalBackupRepo returns the pgBackRest repo name that reads the
+// BackupStorage bs at repoPath, adding it to the live PerconaPGCluster's
+// registered repos when it is not already configured there. An existing repo
+// pointing at the same bucket and path is reused, so re-reconciling (or a
+// second Restore from the same external backup) does not grow the repo list.
+//
+// When the PerconaPGCluster does not exist yet, nothing is patched: a fixed
+// repo name is returned for the caller to use in an ad hoc repository it
+// builds and embeds elsewhere (spec.dataSource), never registered here.
+func ensureExternalBackupRepo(
+	c *controller.Context,
+	bs *backupv1alpha1.BackupStorage,
+	repoPath string,
+) (string, *controller.RestoreExecutionStatus, error) {
+	live := &pgv2.PerconaPGCluster{}
+	err := c.Get(live, c.Name())
+	if apierrors.IsNotFound(err) {
+		return pgBackRestRepoName(0), nil, nil
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("get PerconaPGCluster %q: %w", c.Name(), err)
+	}
+
+	bucket := bs.Spec.Location.ObjectStore.Bucket
+	wantPath := "/" + repoPath
+	for _, repo := range live.Spec.Backups.PGBackRest.Repos {
+		if repo.S3 != nil && repo.S3.Bucket == bucket && live.Spec.Backups.PGBackRest.Global[repo.Name+"-path"] == wantPath {
+			return repo.Name, nil, nil
+		}
+	}
+
+	occupied := make(map[string]bool, maxPGBackRestRepos)
+	for _, repo := range live.Spec.Backups.PGBackRest.Repos {
+		occupied[repo.Name] = true
+	}
+	var repoName string
+	for i := 0; i < maxPGBackRestRepos; i++ {
+		if name := pgBackRestRepoName(i); !occupied[name] {
+			repoName = name
+			break
+		}
+	}
+	if repoName == "" {
+		return "", &controller.RestoreExecutionStatus{
+			State: backupv1alpha1.RestoreStateFailed,
+			Message: "No free pgBackRest repo slot (repo1..repo4) is available to restore from the " +
+				"external backup; free one by removing a backup storage from the instance",
+		}, nil
+	}
+
+	r, berr := buildPGBackRestS3Repo(c, bs, repoName, repoPath, pgBackRestCredentialSecretName(c.Name(), repoName))
+	if berr != nil {
+		return "", &controller.RestoreExecutionStatus{
+			State:   backupv1alpha1.RestoreStateFailed,
+			Message: fmt.Sprintf("backup storage %q cannot be used: %v", bs.Name, berr),
+		}, nil
+	}
+	if err := c.Apply(r.secret); err != nil {
+		return "", nil, fmt.Errorf("apply external-restore repo credential secret: %w", err)
+	}
+
+	orig := live.DeepCopy()
+	live.Spec.Backups.PGBackRest.Repos = append(live.Spec.Backups.PGBackRest.Repos, r.repo)
+	if live.Spec.Backups.PGBackRest.Global == nil {
+		live.Spec.Backups.PGBackRest.Global = map[string]string{}
+	}
+	maps.Copy(live.Spec.Backups.PGBackRest.Global, r.global)
+	live.Spec.Backups.PGBackRest.Configuration = append(live.Spec.Backups.PGBackRest.Configuration, r.projection)
+	if err := c.Client().Patch(c.Context(), live, client.MergeFrom(orig)); err != nil {
+		return "", nil, fmt.Errorf("patch PerconaPGCluster to add external-restore repo: %w", err)
+	}
+
+	return repoName, nil, nil
 }
 
 // resolvePointInTimeSource rolls the WAL stream forward to a recovery target.

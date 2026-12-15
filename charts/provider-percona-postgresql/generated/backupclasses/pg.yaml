@@ -102,6 +102,7 @@ spec:
         PgRestoreConfig describes the configuration accepted by Restore CRs that
         target this class (spec.parameters). Add fields the user can set per restore.
       type: object
+  supportsImport: true
   uiSchema:
     backup:
       components:
