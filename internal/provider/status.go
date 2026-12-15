@@ -635,7 +635,9 @@ func connectionDetails(c *controller.Context, cluster *pgv2.PerconaPGCluster) (c
 	}
 
 	// Read the user secret created by the PG operator to obtain credentials.
-	// The secret follows the naming convention: <cluster-name>-pguser-<username>.
+	// The secret is named <cluster-name>-pguser-<username> by default, but
+	// spec.users[name=postgres].secretName overrides it, e.g. on a cluster
+	// adopted from OpenEverest v1, which named it differently.
 	// The PG operator populates this secret with all connection details including
 	// properly URL-encoded URIs for both direct and PGBouncer connections.
 	// The PGBouncer keys are present even when PGBouncer has no replicas, so
@@ -647,7 +649,7 @@ func connectionDetails(c *controller.Context, cluster *pgv2.PerconaPGCluster) (c
 	}
 	var username, password, uri string
 	userSecret := &corev1.Secret{}
-	secretName := c.Name() + "-pguser-" + defaultUsername
+	secretName := postgresUserSecretName(cluster)
 	if err := c.Get(userSecret, secretName); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return controller.ConnectionDetails{}, fmt.Errorf("get user secret %q: %w", secretName, err)
