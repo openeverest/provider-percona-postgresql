@@ -1,0 +1,147 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: core-crversion
+spec:
+  description: |
+    CRVersion convergence: a new Instance's PerconaPGCluster is created with
+    spec.crVersion unset, and the operator pins its own running version on
+    the first reconcile. Then simulate an existing cluster lagging behind the
+    running operator (spec.crVersion patched to an older value): the provider
+    must not bump it on its own, instead holding it and surfacing a pending
+    RollingRestart maintenance action on the Instance. Once approved via
+    spec.maintenance.approved, the provider raises spec.crVersion to the
+    running operator's version.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,perconapgclusters.pgv2.percona.com -o yaml
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-postgresql
+        tail: 100
+  steps:
+    - name: provider-operator-installed
+      try:
+        - assert:
+            file: 00-assert.yaml
+
+    - name: create-cluster
+      try:
+        - apply:
+            file: 10-create-cluster.yaml
+        - assert:
+            file: 10-assert.yaml
+
+    - name: cluster-ready
+      try:
+        - assert:
+            timeout: 15m
+            file: 20-assert.yaml
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,pvc,perconapgclusters.pgv2.percona.com,instance -o wide
+
+    - name: new-cluster-gets-the-operators-version
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              OPERATOR_IMAGE="$(kubectl get deployment/provider-percona-postgresql-pg-operator -n provider-system \
+                -o jsonpath='{.spec.template.spec.containers[0].image}')"
+              # Tag is everything after the last colon.
+              OPERATOR_VERSION="${OPERATOR_IMAGE##*:}"
+              echo "running operator version: ${OPERATOR_VERSION}"
+              test -n "${OPERATOR_VERSION}"
+              echo "${OPERATOR_VERSION}" > "/tmp/pg-crversion-operator-version-${NAMESPACE}"
+
+              CR_VERSION="$(kubectl get perconapgclusters.pgv2.percona.com/pg-crversion -n ${NAMESPACE} \
+                -o jsonpath='{.spec.crVersion}')"
+              echo "new cluster's crVersion: ${CR_VERSION}"
+              test "${CR_VERSION}" = "${OPERATOR_VERSION}"
+
+    - name: downgrade-crversion-is-held-for-approval
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              # Simulate a cluster created by an older operator release: force
+              # the CR's crVersion behind the one actually running. The
+              # provider owns this field via server-side apply, so patching it
+              # down only sticks if the provider itself decides to hold it
+              # there instead of converging it back up unprompted.
+              kubectl patch perconapgclusters.pgv2.percona.com/pg-crversion -n "${NAMESPACE}" --type=merge \
+                -p '{"spec":{"crVersion":"0.0.1"}}'
+
+              for i in $(seq 1 30); do
+                TOKEN="$(kubectl get instance/pg-crversion -n ${NAMESPACE} -o jsonpath='{.status.pendingMaintenance[0].approvalToken}')"
+                [ -n "$TOKEN" ] && break
+                sleep 2
+              done
+              echo "pending maintenance token: ${TOKEN}"
+              test -n "${TOKEN}"
+              echo "${TOKEN}" > "/tmp/pg-crversion-token-${NAMESPACE}"
+
+              CR_VERSION="$(kubectl get perconapgclusters.pgv2.percona.com/pg-crversion -n ${NAMESPACE} \
+                -o jsonpath='{.spec.crVersion}')"
+              echo "crVersion while held: ${CR_VERSION}"
+              test "${CR_VERSION}" = "0.0.1"
+
+    - name: approve-crversion-upgrade
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              TOKEN="$(cat "/tmp/pg-crversion-token-${NAMESPACE}")"
+              kubectl patch instance/pg-crversion -n "${NAMESPACE}" --type=merge \
+                -p "{\"spec\":{\"maintenance\":{\"approved\":\"${TOKEN}\"}}}"
+
+    - name: crversion-converges-once-approved
+      try:
+        - script:
+            timeout: 10m
+            content: |
+              set -e
+              OPERATOR_VERSION="$(cat "/tmp/pg-crversion-operator-version-${NAMESPACE}")"
+              for i in $(seq 1 150); do
+                CR_VERSION="$(kubectl get perconapgclusters.pgv2.percona.com/pg-crversion -n ${NAMESPACE} \
+                  -o jsonpath='{.spec.crVersion}' 2>/dev/null || true)"
+                [ "${CR_VERSION}" = "${OPERATOR_VERSION}" ] && break
+                sleep 4
+              done
+              echo "crVersion after approval: ${CR_VERSION}"
+              test "${CR_VERSION}" = "${OPERATOR_VERSION}"
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              for i in $(seq 1 30); do
+                PENDING="$(kubectl get instance/pg-crversion -n ${NAMESPACE} -o jsonpath='{.status.pendingMaintenance}')"
+                [ -z "${PENDING}" ] && break
+                sleep 2
+              done
+              echo "pendingMaintenance after approval: ${PENDING:-<empty>}"
+              test -z "${PENDING}"
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,perconapgclusters.pgv2.percona.com,instance -o wide
+
+    - name: cluster-ready-after-converge
+      try:
+        - assert:
+            timeout: 15m
+            file: 20-assert.yaml
+
+    - name: cleanup
+      try:
+        - script:
+            timeout: 180s
+            content: |
+              kubectl delete instance/pg-crversion -n $NAMESPACE --ignore-not-found --wait=true --timeout=150s || true
+              rm -f "/tmp/pg-crversion-token-${NAMESPACE}" "/tmp/pg-crversion-operator-version-${NAMESPACE}" || true
+

@@ -3,17 +3,21 @@ package provider
 import (
 	corev1 "k8s.io/api/core/v1"
 
-	pgversion "github.com/percona/percona-postgresql-operator/v3/percona/version"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 // defaultSpec provides a minimal valid starting point for PerconaPGCluster.
+//
+// CRVersion is left unset here: a new cluster leaves it unset so the
+// operator pins its own running version on the first reconcile (see
+// convergedCRVersion), and an existing cluster's CRVersion is always decided
+// by convergedCRVersion before Sync applies the cluster, never by this
+// default.
 func defaultSpec() pgv2.PerconaPGClusterSpec {
 	backupsEnabled := false
 
 	return pgv2.PerconaPGClusterSpec{
-		CRVersion:       pgversion.Version(),
 		PostgresVersion: 16,
 		InstanceSets: pgv2.PGInstanceSets{
 			{
