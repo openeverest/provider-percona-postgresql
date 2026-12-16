@@ -53,6 +53,7 @@
     - backup.openeverest.io
   resources:
     - backupclasses
+    - backupimports
     - backupstorageclasses
     - backupstorages
   verbs:
@@ -65,6 +66,16 @@
     - backupclasses/status
   verbs:
     - patch
+- apiGroups:
+    - backup.openeverest.io
+  resources:
+    - backupimports/status
+    - backups/status
+    - restores/status
+  verbs:
+    - get
+    - patch
+    - update
 - apiGroups:
     - backup.openeverest.io
   resources:
@@ -84,15 +95,6 @@
     - backups/finalizers
     - restores/finalizers
   verbs:
-    - update
-- apiGroups:
-    - backup.openeverest.io
-  resources:
-    - backups/status
-    - restores/status
-  verbs:
-    - get
-    - patch
     - update
 - apiGroups:
     - coordination.k8s.io

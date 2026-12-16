@@ -65,6 +65,9 @@ package provider
 // +kubebuilder:rbac:groups=backup.openeverest.io,resources=restores,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=backup.openeverest.io,resources=restores/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=backup.openeverest.io,resources=restores/finalizers,verbs=update
+// Allow the runtime's BackupImport reconciler to discover and record imported backups.
+// +kubebuilder:rbac:groups=backup.openeverest.io,resources=backupimports,verbs=get;list;watch
+// +kubebuilder:rbac:groups=backup.openeverest.io,resources=backupimports/status,verbs=get;update;patch
 // Allow the runtime to resolve MonitoringBindings and report their Configured condition.
 // +kubebuilder:rbac:groups=monitoring.openeverest.io,resources=monitoringclasses;monitoringdestinations;monitoringbindings,verbs=get;list;watch
 // +kubebuilder:rbac:groups=monitoring.openeverest.io,resources=monitoringbindings/status,verbs=patch
