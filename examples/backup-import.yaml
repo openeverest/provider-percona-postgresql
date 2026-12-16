@@ -1,0 +1,20 @@
+# Example: Discover pre-existing pgBackRest backups in a BackupStorage.
+#
+# ImportBackups lists the storage for any "backup/db/backup.info" metadata
+# file (pgBackRest's stanza is always "db") and creates one External-origin
+# Backup CR per backup set it finds, under classRef/storageRef below. This
+# finds backups written by this provider, by OpenEverest v1, or by any other
+# tool/cluster that wrote under the storage with the same stanza name.
+#
+# Re-applying (or letting the provider re-reconcile) never creates
+# duplicates: each Backup is named deterministically from (storageRef, path).
+apiVersion: backup.openeverest.io/v1alpha1
+kind: BackupImport
+metadata:
+  name: my-backup-import
+spec:
+  classRef:
+    name: pg
+  storageRef:
+    name: seaweedfs-s3
+
