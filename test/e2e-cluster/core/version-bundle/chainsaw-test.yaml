@@ -1,0 +1,52 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: core-version-bundle
+spec:
+  description: |
+    Version bundle selection: an Instance created with spec.version set to a
+    non-default bundle (17.11.1-3, one of the builds Percona pairs its
+    recommended PostgreSQL 17 release with pgBouncer 1.25.2-8) resolves both
+    component images from that bundle rather than the provider's default
+    version or the default pgBouncer build. Covers the catalog entries added
+    for the OpenEverest v1 to v2 migration (the v1 builds the PG operator
+    3.1.x matrix recommends per major version), so an Instance can be
+    created directly on one of them.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,perconapgclusters.pgv2.percona.com -o yaml
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-postgresql
+        tail: 100
+  steps:
+    - name: provider-operator-installed
+      try:
+        - assert:
+            file: 00-assert.yaml
+
+    - name: create-cluster
+      try:
+        - apply:
+            file: 10-create-cluster.yaml
+        - assert:
+            file: 10-assert.yaml
+
+    - name: cluster-ready-on-the-selected-bundle
+      try:
+        - assert:
+            timeout: 15m
+            file: 20-assert.yaml
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,pvc,perconapgclusters.pgv2.percona.com,instance -o wide
+
+    - name: cleanup
+      try:
+        - script:
+            timeout: 180s
+            content: |
+              kubectl delete instance/pg-version-bundle -n $NAMESPACE --ignore-not-found --wait=true --timeout=150s || true
+

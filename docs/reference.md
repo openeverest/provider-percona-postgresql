@@ -32,25 +32,30 @@ The fields of the Instance itself (`spec.version`, `spec.components.<name>.repli
 | `14.22-1` | 14.22-1 (`percona/percona-distribution-postgresql:14.22-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `14.23-1` | 14.23-1 (`percona/percona-distribution-postgresql:14.23-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `14.24-1` | 14.24-1 (`percona/percona-distribution-postgresql:14.24-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
+| `14.24-3` | 14.24-3 (`percona/percona-distribution-postgresql:14.24-3`) | 1.25.2-8 (`percona/percona-pgbouncer:1.25.2-8`) |
 | `14.25-2` | 14.25-2 (`percona/percona-distribution-postgresql:14.25-2`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `15.15-2` | 15.15-2 (`percona/percona-distribution-postgresql:15.15-2`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `15.17-1` | 15.17-1 (`percona/percona-distribution-postgresql:15.17-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `15.18-1` | 15.18-1 (`percona/percona-distribution-postgresql:15.18-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `15.19-1` | 15.19-1 (`percona/percona-distribution-postgresql:15.19-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
+| `15.19-3` | 15.19-3 (`percona/percona-distribution-postgresql:15.19-3`) | 1.25.2-8 (`percona/percona-pgbouncer:1.25.2-8`) |
 | `15.20-2` | 15.20-2 (`percona/percona-distribution-postgresql:15.20-2`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `16.11-2` | 16.11-2 (`percona/percona-distribution-postgresql:16.11-2`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `16.13-1` | 16.13-1 (`percona/percona-distribution-postgresql:16.13-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `16.14-1` | 16.14-1 (`percona/percona-distribution-postgresql:16.14-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `16.15-1` | 16.15-1 (`percona/percona-distribution-postgresql:16.15-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
+| `16.15-3` | 16.15-3 (`percona/percona-distribution-postgresql:16.15-3`) | 1.25.2-8 (`percona/percona-pgbouncer:1.25.2-8`) |
 | `16.16-2` | 16.16-2 (`percona/percona-distribution-postgresql:16.16-2`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `17.7-2` | 17.7-2 (`percona/percona-distribution-postgresql:17.7-2`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `17.9-1` | 17.9-1 (`percona/percona-distribution-postgresql:17.9-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `17.10-1` | 17.10-1 (`percona/percona-distribution-postgresql:17.10-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `17.11.1-1` | 17.11.1-1 (`percona/percona-distribution-postgresql:17.11.1-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
+| `17.11.1-3` | 17.11.1-3 (`percona/percona-distribution-postgresql:17.11.1-3`) | 1.25.2-8 (`percona/percona-pgbouncer:1.25.2-8`) |
 | `17.12.1-2` | 17.12.1-2 (`percona/percona-distribution-postgresql:17.12.1-2`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `18.1-3` | 18.1-3 (`percona/percona-distribution-postgresql:18.1-3`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `18.3-1` | 18.3-1 (`percona/percona-distribution-postgresql:18.3-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `18.4-1` | 18.4-1 (`percona/percona-distribution-postgresql:18.4-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
+| `18.6.1-3` | 18.6.1-3 (`percona/percona-distribution-postgresql:18.6.1-3`) | 1.25.2-8 (`percona/percona-pgbouncer:1.25.2-8`) |
 | `19.0.1-2` | 19.0.1-2 (`percona/percona-distribution-postgresql:19.0.1-2`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 
 ## Topologies
