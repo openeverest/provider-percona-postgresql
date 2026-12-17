@@ -26,8 +26,6 @@ The fields of the Instance itself (`spec.version`, `spec.components.<name>.repli
 
 | Version | engine | proxy |
 |---|---|---|
-| `18.7.1-2` | 18.7.1-2 (`percona/percona-distribution-postgresql:18.7.1-2`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
-| `18.6.1-1` | 18.6.1-1 (`percona/percona-distribution-postgresql:18.6.1-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `14.20-2` | 14.20-2 (`percona/percona-distribution-postgresql:14.20-2`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `14.22-1` | 14.22-1 (`percona/percona-distribution-postgresql:14.22-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `14.23-1` | 14.23-1 (`percona/percona-distribution-postgresql:14.23-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
@@ -55,7 +53,9 @@ The fields of the Instance itself (`spec.version`, `spec.components.<name>.repli
 | `18.1-3` | 18.1-3 (`percona/percona-distribution-postgresql:18.1-3`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `18.3-1` | 18.3-1 (`percona/percona-distribution-postgresql:18.3-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `18.4-1` | 18.4-1 (`percona/percona-distribution-postgresql:18.4-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
+| `18.6.1-1` | 18.6.1-1 (`percona/percona-distribution-postgresql:18.6.1-1`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `18.6.1-3` | 18.6.1-3 (`percona/percona-distribution-postgresql:18.6.1-3`) | 1.25.2-8 (`percona/percona-pgbouncer:1.25.2-8`) |
+| `18.7.1-2` | 18.7.1-2 (`percona/percona-distribution-postgresql:18.7.1-2`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 | `19.0.1-2` | 19.0.1-2 (`percona/percona-distribution-postgresql:19.0.1-2`) | 1.26.1-2 (`percona/percona-pgbouncer:1.26.1-2`) |
 
 ## Topologies

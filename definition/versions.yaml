@@ -1,15 +1,17 @@
 # Component type version catalog.
 # Add new versions here when operator releases are available.
 # Name the default version per type via `defaultVersion`.
+#
+# List order: ascending, oldest to newest. `defaultVersion` (not list
+# position) marks the recommended version; confirmed against the OpenEverest
+# UI that its Database Version dropdown pre-selects/focuses defaultVersion
+# correctly regardless of where it falls in this list, so there's no need to
+# special-case its position here (see issue #120).
 
 componentTypes:
     postgresql:
         defaultVersion: "18.7.1-2"
         versions:
-            - image: percona/percona-distribution-postgresql:18.7.1-2
-              version: "18.7.1-2"
-            - image: percona/percona-distribution-postgresql:18.6.1-1
-              version: "18.6.1-1"
             - image: percona/percona-distribution-postgresql:14.20-2
               version: "14.20-2"
             - image: percona/percona-distribution-postgresql:14.22-1
@@ -64,8 +66,12 @@ componentTypes:
               version: "18.3-1"
             - image: percona/percona-distribution-postgresql:18.4-1
               version: "18.4-1"
+            - image: percona/percona-distribution-postgresql:18.6.1-1
+              version: "18.6.1-1"
             - image: percona/percona-distribution-postgresql:18.6.1-3
               version: "18.6.1-3"
+            - image: percona/percona-distribution-postgresql:18.7.1-2
+              version: "18.7.1-2"
             - image: percona/percona-distribution-postgresql:19.0.1-2
               version: "19.0.1-2"
     # PostGIS variant of the Percona Distribution for PostgreSQL image.
@@ -184,16 +190,10 @@ componentTypes:
               version: "0.12.1"
 
 # Version bundles used by UI (spec.version) and runtime component selection.
+# Same ordering rule as the catalog above: ascending, oldest to newest.
+# `defaultVersion` marks the recommended entry regardless of list position.
 defaultVersion: "18.7.1-2"
 versions:
-    - components:
-        engine: "18.7.1-2"
-        proxy: 1.26.1-2
-      name: "18.7.1-2"
-    - components:
-        engine: "18.6.1-1"
-        proxy: 1.26.1-2
-      name: "18.6.1-1"
     - components:
         engine: "14.20-2"
         proxy: 1.26.1-2
@@ -303,9 +303,17 @@ versions:
         proxy: 1.26.1-2
       name: "18.4-1"
     - components:
+        engine: "18.6.1-1"
+        proxy: 1.26.1-2
+      name: "18.6.1-1"
+    - components:
         engine: "18.6.1-3"
         proxy: 1.25.2-8
       name: "18.6.1-3"
+    - components:
+        engine: "18.7.1-2"
+        proxy: 1.26.1-2
+      name: "18.7.1-2"
     - components:
         engine: "19.0.1-2"
         proxy: 1.26.1-2

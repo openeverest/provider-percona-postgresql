@@ -52,10 +52,6 @@ spec:
       defaultVersion: 18.7.1-2
       kind: postgresql
       versions:
-        - image: percona/percona-distribution-postgresql:18.7.1-2
-          version: 18.7.1-2
-        - image: percona/percona-distribution-postgresql:18.6.1-1
-          version: 18.6.1-1
         - image: percona/percona-distribution-postgresql:14.20-2
           version: 14.20-2
         - image: percona/percona-distribution-postgresql:14.22-1
@@ -110,8 +106,12 @@ spec:
           version: 18.3-1
         - image: percona/percona-distribution-postgresql:18.4-1
           version: 18.4-1
+        - image: percona/percona-distribution-postgresql:18.6.1-1
+          version: 18.6.1-1
         - image: percona/percona-distribution-postgresql:18.6.1-3
           version: 18.6.1-3
+        - image: percona/percona-distribution-postgresql:18.7.1-2
+          version: 18.7.1-2
         - image: percona/percona-distribution-postgresql:19.0.1-2
           version: 19.0.1-2
     postgresqlGis:
@@ -812,14 +812,6 @@ spec:
         - advanced
   versions:
     - components:
-        engine: 18.7.1-2
-        proxy: 1.26.1-2
-      name: 18.7.1-2
-    - components:
-        engine: 18.6.1-1
-        proxy: 1.26.1-2
-      name: 18.6.1-1
-    - components:
         engine: 14.20-2
         proxy: 1.26.1-2
       name: 14.20-2
@@ -928,9 +920,17 @@ spec:
         proxy: 1.26.1-2
       name: 18.4-1
     - components:
+        engine: 18.6.1-1
+        proxy: 1.26.1-2
+      name: 18.6.1-1
+    - components:
         engine: 18.6.1-3
         proxy: 1.25.2-8
       name: 18.6.1-3
+    - components:
+        engine: 18.7.1-2
+        proxy: 1.26.1-2
+      name: 18.7.1-2
     - components:
         engine: 19.0.1-2
         proxy: 1.26.1-2
