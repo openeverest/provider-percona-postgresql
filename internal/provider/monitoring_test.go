@@ -77,18 +77,25 @@ func monitoredInstance(entries ...string) *corev1alpha1.Instance {
 	return in
 }
 
+// controlledByInstance is the owner reference Context.Apply gives what it
+// creates. A fixture standing for an object an earlier Sync applied needs it:
+// Apply refuses to write into an object the Instance does not control.
+func controlledByInstance() []metav1.OwnerReference {
+	return []metav1.OwnerReference{{
+		APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: pmmTestInstance, UID: pmmTestUID, Controller: new(true),
+	}}
+}
+
 // acceptedBinding returns the binding core creates for entry, Accepted for
 // its generation.
 func acceptedBinding(entry, class string, mode corev1alpha1.MonitoringExecutionMode) *monitoringv1alpha1.MonitoringBinding {
 	return &monitoringv1alpha1.MonitoringBinding{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:       monitoring.BindingName(pmmTestInstance, entry),
-			Namespace:  pmmTestNamespace,
-			Generation: 2,
-			Labels:     monitoring.BindingLabels(pmmTestInstance, entry, entry, class),
-			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: pmmTestInstance, UID: pmmTestUID, Controller: new(true),
-			}},
+			Name:            monitoring.BindingName(pmmTestInstance, entry),
+			Namespace:       pmmTestNamespace,
+			Generation:      2,
+			Labels:          monitoring.BindingLabels(pmmTestInstance, entry, entry, class),
+			OwnerReferences: controlledByInstance(),
 		},
 		Spec: monitoringv1alpha1.MonitoringBindingSpec{
 			InstanceRef:    apicommon.ObjectRef{Name: pmmTestInstance},
@@ -167,8 +174,11 @@ func TestApplyPMMRendersTheBinding(t *testing.T) {
 		"refreshes a stale token": {
 			entries: []string{"pmm"},
 			existingMirror: &corev1.Secret{
-				ObjectMeta: metav1.ObjectMeta{Name: "orders-pmm-secret", Namespace: pmmTestNamespace},
-				Data:       map[string][]byte{"PMM_SERVER_TOKEN": []byte("glsa_revoked")},
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "orders-pmm-secret", Namespace: pmmTestNamespace,
+					OwnerReferences: controlledByInstance(),
+				},
+				Data: map[string][]byte{"PMM_SERVER_TOKEN": []byte("glsa_revoked")},
 			},
 		},
 		"next to an entry without a binding": {entries: []string{"pmm", "prometheus"}},

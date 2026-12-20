@@ -60,6 +60,7 @@ func TestSyncMonitoringUserKeepsPasswordAcrossReconciles(t *testing.T) {
 			Name:            monitorSecretName(pmmTestInstance),
 			Namespace:       pmmTestNamespace,
 			ResourceVersion: "42",
+			OwnerReferences: controlledByInstance(),
 		},
 		Data: map[string][]byte{
 			corev1alpha1.CredentialSecretKeyUsername: []byte(monitorUsername),
