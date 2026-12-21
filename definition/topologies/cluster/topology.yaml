@@ -236,11 +236,50 @@ ui:
                     value: "LoadBalancer"
                   - label: "NodePort"
                     value: "NodePort"
-                # TODO: Support Service annotations and LoadBalancer source ranges
-                # https://github.com/openeverest/openeverest/issues/1959
-                # https://github.com/openeverest/openeverest/issues/2398
               validation:
                 required: true
+            proxyServiceAnnotations:
+              uiType: map
+              path: spec.components.proxy.service.annotations
+              fieldParams:
+                label: "Service annotations"
+                addButtonLabel: "Add annotation"
+                helperText: "Annotations added to the pgBouncer Service, such as cloud load balancer settings (e.g. service.beta.kubernetes.io/aws-load-balancer-type)."
+              itemTemplate:
+                uiType: group
+                groupType: line
+                components:
+                  key:
+                    uiType: text
+                    path: key
+                    fieldParams:
+                      label: Key
+                      placeholder: service.beta.kubernetes.io/aws-load-balancer-type
+                    validation:
+                      required: true
+                      max: 253
+                  value:
+                    uiType: text
+                    path: value
+                    fieldParams:
+                      label: Value
+                    validation:
+                      required: true
+            proxySourceRanges:
+              uiType: list
+              path: spec.components.proxy.service.loadBalancerService.sourceRanges
+              fieldParams:
+                label: "Load balancer source ranges"
+                addButtonLabel: "Add range"
+                helperText: "IP ranges, in CIDR notation, allowed to reach the Service. Applies only when Exposure is LoadBalancer; leave empty to allow any source."
+              itemTemplate:
+                uiType: text
+                fieldParams:
+                  placeholder: 10.0.0.0/8
+                validation:
+                  regex:
+                    pattern: '^[0-9a-fA-F:.]+/[0-9]{1,3}$'
+                    message: "Use CIDR notation, e.g. 10.0.0.0/8 or ::/0"
             proxyConfiguration:
               uiType: text
               path: spec.components.proxy.parameters.configuration
@@ -262,6 +301,8 @@ ui:
             - proxyLimits
             - proxyRequests
             - proxyExposure
+            - proxyServiceAnnotations
+            - proxySourceRanges
             - proxyConfiguration
         tls:
             label: "TLS"
@@ -448,11 +489,50 @@ ui:
                               value: "LoadBalancer"
                             - label: "NodePort"
                               value: "NodePort"
-                        # TODO: Support Service annotations and LoadBalancer source ranges
-                        # https://github.com/openeverest/openeverest/issues/1959
-                        # https://github.com/openeverest/openeverest/issues/2398
                     validation:
                         required: true
+                engineServiceAnnotations:
+                    uiType: map
+                    path: spec.components.engine.service.annotations
+                    fieldParams:
+                        label: "Service annotations"
+                        addButtonLabel: "Add annotation"
+                        helperText: "Annotations added to the PostgreSQL Service, such as cloud load balancer settings (e.g. service.beta.kubernetes.io/aws-load-balancer-type)."
+                    itemTemplate:
+                        uiType: group
+                        groupType: line
+                        components:
+                            key:
+                                uiType: text
+                                path: key
+                                fieldParams:
+                                    label: Key
+                                    placeholder: service.beta.kubernetes.io/aws-load-balancer-type
+                                validation:
+                                    required: true
+                                    max: 253
+                            value:
+                                uiType: text
+                                path: value
+                                fieldParams:
+                                    label: Value
+                                validation:
+                                    required: true
+                engineSourceRanges:
+                    uiType: list
+                    path: spec.components.engine.service.loadBalancerService.sourceRanges
+                    fieldParams:
+                        label: "Load balancer source ranges"
+                        addButtonLabel: "Add range"
+                        helperText: "IP ranges, in CIDR notation, allowed to reach the Service. Applies only when Direct database exposure is LoadBalancer; leave empty to allow any source."
+                    itemTemplate:
+                        uiType: text
+                        fieldParams:
+                            placeholder: 10.0.0.0/8
+                        validation:
+                            regex:
+                                pattern: '^[0-9a-fA-F:.]+/[0-9]{1,3}$'
+                                message: "Use CIDR notation, e.g. 10.0.0.0/8 or ::/0"
             componentsOrder:
               - configuration
               - pgHBA
@@ -460,6 +540,8 @@ ui:
               - gis
               - podSchedulingPolicy
               - engineExposure
+              - engineServiceAnnotations
+              - engineSourceRanges
     sectionsOrder:
         - databaseVersion
         - resources

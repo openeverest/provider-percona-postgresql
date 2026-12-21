@@ -410,6 +410,48 @@ spec:
               uiType: select
               validation:
                 required: true
+            engineServiceAnnotations:
+              fieldParams:
+                addButtonLabel: Add annotation
+                helperText: Annotations added to the PostgreSQL Service, such as cloud load balancer settings (e.g. service.beta.kubernetes.io/aws-load-balancer-type).
+                label: Service annotations
+              itemTemplate:
+                components:
+                  key:
+                    fieldParams:
+                      label: Key
+                      placeholder: service.beta.kubernetes.io/aws-load-balancer-type
+                    path: key
+                    uiType: text
+                    validation:
+                      max: 253
+                      required: true
+                  value:
+                    fieldParams:
+                      label: Value
+                    path: value
+                    uiType: text
+                    validation:
+                      required: true
+                groupType: line
+                uiType: group
+              path: spec.components.engine.service.annotations
+              uiType: map
+            engineSourceRanges:
+              fieldParams:
+                addButtonLabel: Add range
+                helperText: IP ranges, in CIDR notation, allowed to reach the Service. Applies only when Direct database exposure is LoadBalancer; leave empty to allow any source.
+                label: Load balancer source ranges
+              itemTemplate:
+                fieldParams:
+                  placeholder: 10.0.0.0/8
+                uiType: text
+                validation:
+                  regex:
+                    message: Use CIDR notation, e.g. 10.0.0.0/8 or ::/0
+                    pattern: ^[0-9a-fA-F:.]+/[0-9]{1,3}$
+              path: spec.components.engine.service.loadBalancerService.sourceRanges
+              uiType: list
             gis:
               fieldParams:
                 defaultValue: false
@@ -461,6 +503,8 @@ spec:
             - gis
             - podSchedulingPolicy
             - engineExposure
+            - engineServiceAnnotations
+            - engineSourceRanges
           description: Fine-tune PostgreSQL by overriding its default configuration parameters.
           label: Advanced Configuration
         databaseVersion:
@@ -592,6 +636,48 @@ spec:
               groupType: accordion
               label: Resource requests
               uiType: group
+            proxyServiceAnnotations:
+              fieldParams:
+                addButtonLabel: Add annotation
+                helperText: Annotations added to the pgBouncer Service, such as cloud load balancer settings (e.g. service.beta.kubernetes.io/aws-load-balancer-type).
+                label: Service annotations
+              itemTemplate:
+                components:
+                  key:
+                    fieldParams:
+                      label: Key
+                      placeholder: service.beta.kubernetes.io/aws-load-balancer-type
+                    path: key
+                    uiType: text
+                    validation:
+                      max: 253
+                      required: true
+                  value:
+                    fieldParams:
+                      label: Value
+                    path: value
+                    uiType: text
+                    validation:
+                      required: true
+                groupType: line
+                uiType: group
+              path: spec.components.proxy.service.annotations
+              uiType: map
+            proxySourceRanges:
+              fieldParams:
+                addButtonLabel: Add range
+                helperText: IP ranges, in CIDR notation, allowed to reach the Service. Applies only when Exposure is LoadBalancer; leave empty to allow any source.
+                label: Load balancer source ranges
+              itemTemplate:
+                fieldParams:
+                  placeholder: 10.0.0.0/8
+                uiType: text
+                validation:
+                  regex:
+                    message: Use CIDR notation, e.g. 10.0.0.0/8 or ::/0
+                    pattern: ^[0-9a-fA-F:.]+/[0-9]{1,3}$
+              path: spec.components.proxy.service.loadBalancerService.sourceRanges
+              uiType: list
             proxyType:
               fieldParams:
                 defaultValue: pgbouncer
@@ -609,6 +695,8 @@ spec:
             - proxyLimits
             - proxyRequests
             - proxyExposure
+            - proxyServiceAnnotations
+            - proxySourceRanges
             - proxyConfiguration
           description: Configure a single proxy type for the cluster.
           label: Proxy
