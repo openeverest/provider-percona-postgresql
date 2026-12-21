@@ -271,7 +271,7 @@ ui:
               fieldParams:
                 label: "Load balancer source ranges"
                 addButtonLabel: "Add range"
-                helperText: "IP ranges, in CIDR notation, allowed to reach the Service. Applies only when Exposure is LoadBalancer; leave empty to allow any source."
+                helperText: "Only restricts traffic when Exposure is LoadBalancer. Ranges are copied to the upstream CR for all exposure types, but do not restrict ClusterIP or NodePort traffic. Use CIDR notation; leave empty to allow any source."
               itemTemplate:
                 uiType: text
                 fieldParams:
@@ -524,7 +524,7 @@ ui:
                     fieldParams:
                         label: "Load balancer source ranges"
                         addButtonLabel: "Add range"
-                        helperText: "IP ranges, in CIDR notation, allowed to reach the Service. Applies only when Direct database exposure is LoadBalancer; leave empty to allow any source."
+                        helperText: "Only restricts traffic when Direct database exposure is LoadBalancer. Ranges are copied to the upstream CR for all exposure types, but do not restrict ClusterIP or NodePort traffic. Use CIDR notation; leave empty to allow any source."
                     itemTemplate:
                         uiType: text
                         fieldParams:
