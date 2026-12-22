@@ -172,6 +172,29 @@ func TestEnsureExternalBackupRepo(t *testing.T) {
 		assert.Len(t, updated.Spec.Backups.PGBackRest.Repos, 2, "no new repo must be added when one already matches")
 	})
 
+	t.Run("matches the endpoint when two stores share a bucket and path and all slots are occupied", func(t *testing.T) {
+		t.Parallel()
+
+		live := liveBackupCluster(`{"gateway":0,"aws":1,"c":2,"d":3}`)
+		archive := &live.Spec.Backups.PGBackRest
+		archive.Repos[0].S3.Endpoint = "gateway.example.com:9000"
+		archive.Repos[1].S3.Bucket = "backups"
+		archive.Global["repo1-path"] = "/team-a/mycluster/uid"
+		archive.Global["repo2-path"] = "/team-a/mycluster/uid"
+		archive.Repos = append(archive.Repos,
+			upstreamv1beta1.PGBackRestRepo{Name: "repo3", S3: &upstreamv1beta1.RepoS3{Bucket: "other-c"}},
+			upstreamv1beta1.PGBackRestRepo{Name: "repo4", S3: &upstreamv1beta1.RepoS3{Bucket: "other-d"}},
+		)
+		c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), live)...)
+		bs, err := c.BackupStorage("aws")
+		require.NoError(t, err)
+
+		repoName, pending, err := ensureExternalBackupRepo(c, bs, "team-a/mycluster/uid")
+		require.NoError(t, err)
+		require.Nil(t, pending)
+		assert.Equal(t, "repo2", repoName)
+	})
+
 	t.Run("fails when every repo slot is occupied", func(t *testing.T) {
 		t.Parallel()
 
