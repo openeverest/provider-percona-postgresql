@@ -481,7 +481,7 @@ func buildServiceExpose(svc *corev1alpha1.Service) *pgv2.ServiceExpose {
 	if len(svc.Annotations) > 0 {
 		expose.Annotations = svc.Annotations
 	}
-	if svc.LoadBalancerService != nil {
+	if svc.ServiceType == corev1.ServiceTypeLoadBalancer && svc.LoadBalancerService != nil {
 		ranges := svc.LoadBalancerService.SourceRanges.NormalizedSourceRanges()
 		if len(ranges) > 0 {
 			expose.LoadBalancerSourceRanges = ranges

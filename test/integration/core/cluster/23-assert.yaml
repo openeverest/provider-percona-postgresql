@@ -11,9 +11,23 @@ spec:
       replicas: 5
       service:
         serviceType: ClusterIP
+        annotations:
+          test-annotation: "engine-cluster-ip"
+        loadBalancerService:
+          sourceRanges:
+            - "10.0.0.0/8"
+            - "192.168.1.100"
     proxy:
       type: pgbouncer
       replicas: 1
+      service:
+        serviceType: ClusterIP
+        annotations:
+          test-annotation: "proxy-cluster-ip"
+        loadBalancerService:
+          sourceRanges:
+            - "172.16.0.0/12"
+            - "192.168.1.101"
 status:
   phase: Provisioned
   (conditions[?type == 'Ready'] | [0].status): "True"
@@ -28,8 +42,21 @@ spec:
     - replicas: 5
   expose:
     type: ClusterIP
+    annotations:
+      test-annotation: "engine-cluster-ip"
+    (loadBalancerSourceRanges == null): true
   exposeReplicas:
     type: ClusterIP
+    annotations:
+      test-annotation: "engine-cluster-ip"
+    (loadBalancerSourceRanges == null): true
+  proxy:
+    pgBouncer:
+      expose:
+        type: ClusterIP
+        annotations:
+          test-annotation: "proxy-cluster-ip"
+        (loadBalancerSourceRanges == null): true
 status:
   postgres:
     size: 5
