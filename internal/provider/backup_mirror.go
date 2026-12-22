@@ -178,7 +178,7 @@ func backupParametersForType(backupType pg.PgBackupType) (*runtime.RawExtension,
 	return &runtime.RawExtension{Raw: raw}, nil
 }
 
-// scheduleNameForType returns the user-facing Name of the
+// scheduleNameForType returns the user-facing Name of the enabled
 // InstanceBackupSchedule on storageName whose effective pgBackRest type
 // (Parameters.type, default full) is backupType, so mirrored Backups carry
 // the schedule's real identity rather than its type. When no schedule
@@ -194,6 +194,9 @@ func scheduleNameForType(backup *corev1alpha1.InstanceBackupSpec, storageName st
 			continue
 		}
 		for _, schedule := range storage.Schedules {
+			if !schedule.Enabled {
+				continue
+			}
 			cfg, err := parseBackupParameters(schedule.Parameters)
 			if err != nil {
 				continue
