@@ -48,10 +48,48 @@ func crVersionContext(t *testing.T, maintenance *corev1alpha1.MaintenanceSpec, o
 	return controller.NewContext(context.Background(), fakeClient, in, "percona-postgresql")
 }
 
+// existingCluster returns a PerconaPGCluster with crVersion and a 3-replica
+// engine plus a 2-replica PgBouncer, so a convergence bump against it
+// exercises the RollingRestart branch (see crVersionSeverity); the
+// single-replica/Downtime branch is covered by dedicated sub-tests below.
 func existingCluster(crVersion string) *pgv2.PerconaPGCluster {
+	replicas := int32(3)
+	bouncerReplicas := int32(2)
 	return &pgv2.PerconaPGCluster{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "db"},
-		Spec:       pgv2.PerconaPGClusterSpec{CRVersion: crVersion},
+		Spec: pgv2.PerconaPGClusterSpec{
+			CRVersion:    crVersion,
+			InstanceSets: pgv2.PGInstanceSets{{Replicas: &replicas}},
+			Proxy:        &pgv2.PGProxySpec{PGBouncer: &pgv2.PGBouncerSpec{Replicas: &bouncerReplicas}},
+		},
+	}
+}
+
+// existingClusterSingleReplica is like existingCluster but with a single
+// engine replica and no PgBouncer, so it has no failover target.
+func existingClusterSingleReplica(crVersion string) *pgv2.PerconaPGCluster {
+	replicas := int32(1)
+	return &pgv2.PerconaPGCluster{
+		ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "db"},
+		Spec: pgv2.PerconaPGClusterSpec{
+			CRVersion:    crVersion,
+			InstanceSets: pgv2.PGInstanceSets{{Replicas: &replicas}},
+		},
+	}
+}
+
+// existingClusterSinglePgBouncer is like existingCluster but with a single
+// PgBouncer replica fronting an otherwise-HA engine.
+func existingClusterSinglePgBouncer(crVersion string) *pgv2.PerconaPGCluster {
+	replicas := int32(3)
+	bouncerReplicas := int32(1)
+	return &pgv2.PerconaPGCluster{
+		ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "db"},
+		Spec: pgv2.PerconaPGClusterSpec{
+			CRVersion:    crVersion,
+			InstanceSets: pgv2.PGInstanceSets{{Replicas: &replicas}},
+			Proxy:        &pgv2.PGProxySpec{PGBouncer: &pgv2.PGBouncerSpec{Replicas: &bouncerReplicas}},
+		},
 	}
 }
 
@@ -97,6 +135,32 @@ func TestConvergedCRVersion(t *testing.T) {
 		require.Len(t, pending, 1)
 		assert.Equal(t, "upgrade-to-0.7.3", pending[0].ApprovalToken, "token names the provider release, not operator internals")
 		assert.Equal(t, corev1alpha1.MaintenanceRollingRestart, pending[0].Severity)
+	})
+
+	t.Run("a single engine replica has no failover target: classified as downtime", func(t *testing.T) {
+		c := crVersionContext(t, nil, existingClusterSingleReplica("3.1.0"))
+
+		got, err := convergedCRVersion(c)
+
+		require.NoError(t, err)
+		assert.Equal(t, "3.1.0", got, "the bump must not happen without approval")
+		pending := c.GetPendingMaintenance()
+		require.Len(t, pending, 1)
+		assert.Equal(t, corev1alpha1.MaintenanceDowntime, pending[0].Severity,
+			"restarting the only engine pod is the outage, not a blip with a standby to fail over to")
+	})
+
+	t.Run("a single PgBouncer replica fronting an HA engine is still classified as downtime", func(t *testing.T) {
+		c := crVersionContext(t, nil, existingClusterSinglePgBouncer("3.1.0"))
+
+		got, err := convergedCRVersion(c)
+
+		require.NoError(t, err)
+		assert.Equal(t, "3.1.0", got, "the bump must not happen without approval")
+		pending := c.GetPendingMaintenance()
+		require.Len(t, pending, 1)
+		assert.Equal(t, corev1alpha1.MaintenanceDowntime, pending[0].Severity,
+			"crVersion rolls PgBouncer too; its single replica restarting drops every connection routed through it")
 	})
 
 	t.Run("tolerant instance converges hands-off", func(t *testing.T) {

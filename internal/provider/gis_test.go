@@ -137,6 +137,17 @@ func gisTestContext(t *testing.T, maintenance *corev1alpha1.MaintenanceSpec) *co
 	return controller.NewContext(t.Context(), nil, in, "provider-percona-postgresql")
 }
 
+// gisLiveCluster returns a PerconaPGCluster with replicas engine replicas,
+// as resolveEngineImage reads it to classify the restart's severity (see
+// engineRestartSeverity).
+func gisLiveCluster(replicas int32) *pgv2.PerconaPGCluster {
+	return &pgv2.PerconaPGCluster{
+		Spec: pgv2.PerconaPGClusterSpec{
+			InstanceSets: pgv2.PGInstanceSets{{Replicas: &replicas}},
+		},
+	}
+}
+
 func TestResolveEngineImage(t *testing.T) {
 	t.Parallel()
 
@@ -156,12 +167,16 @@ func TestResolveEngineImage(t *testing.T) {
 		plainImage = "percona/percona-distribution-postgresql:18.7.1-2"
 		gisImage   = "percona/percona-distribution-postgresql-with-postgis:18.7.1-2"
 	)
+	// Most sub-tests gate a change against a 2-replica cluster, so the
+	// severity assertions below exercise the RollingRestart branch; a
+	// dedicated sub-test covers the single-replica Downtime branch.
+	live := gisLiveCluster(2)
 
 	t.Run("explicit image wins", func(t *testing.T) {
 		t.Parallel()
 		c := gisTestContext(t, nil)
 		engine := corev1alpha1.ComponentSpec{Image: "custom/image:tag"}
-		img, err := resolveEngineImage(c, spec, engine, "18.7.1-2", "")
+		img, err := resolveEngineImage(c, live, spec, engine, "18.7.1-2", "")
 		require.NoError(t, err)
 		assert.Equal(t, "custom/image:tag", img)
 	})
@@ -170,7 +185,7 @@ func TestResolveEngineImage(t *testing.T) {
 		t.Parallel()
 		c := gisTestContext(t, nil)
 		engine := corev1alpha1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
-		img, err := resolveEngineImage(c, spec, engine, "18.7.1-2", "")
+		img, err := resolveEngineImage(c, live, spec, engine, "18.7.1-2", "")
 		require.NoError(t, err)
 		assert.Equal(t, gisImage, img)
 		assert.False(t, c.MaintenanceRequested(), "no existing image to restart, nothing to gate")
@@ -180,7 +195,7 @@ func TestResolveEngineImage(t *testing.T) {
 		t.Parallel()
 		c := gisTestContext(t, nil)
 		engine := corev1alpha1.ComponentSpec{}
-		img, err := resolveEngineImage(c, spec, engine, "18.7.1-2", plainImage)
+		img, err := resolveEngineImage(c, live, spec, engine, "18.7.1-2", plainImage)
 		require.NoError(t, err)
 		assert.Equal(t, plainImage, img)
 		assert.False(t, c.MaintenanceRequested())
@@ -190,7 +205,7 @@ func TestResolveEngineImage(t *testing.T) {
 		t.Parallel()
 		c := gisTestContext(t, nil)
 		engine := corev1alpha1.ComponentSpec{}
-		img, err := resolveEngineImage(c, spec, engine, "18.7.1-2", "percona/percona-distribution-postgresql:14.25-2")
+		img, err := resolveEngineImage(c, live, spec, engine, "18.7.1-2", "percona/percona-distribution-postgresql:14.25-2")
 		require.NoError(t, err)
 		assert.Equal(t, plainImage, img)
 		assert.False(t, c.MaintenanceRequested())
@@ -200,7 +215,7 @@ func TestResolveEngineImage(t *testing.T) {
 		t.Parallel()
 		c := gisTestContext(t, nil)
 		engine := corev1alpha1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
-		img, err := resolveEngineImage(c, spec, engine, "18.7.1-2", plainImage)
+		img, err := resolveEngineImage(c, live, spec, engine, "18.7.1-2", plainImage)
 		require.NoError(t, err)
 		assert.Equal(t, plainImage, img, "kept the existing image until approved")
 		assert.True(t, c.MaintenanceRequested())
@@ -209,12 +224,25 @@ func TestResolveEngineImage(t *testing.T) {
 		assert.Equal(t, controller.MaintenanceRollingRestart, pending[0].Severity)
 	})
 
+	t.Run("switching to gis on a single-replica instance is classified as downtime", func(t *testing.T) {
+		t.Parallel()
+		c := gisTestContext(t, nil)
+		engine := corev1alpha1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
+		img, err := resolveEngineImage(c, gisLiveCluster(1), spec, engine, "18.7.1-2", plainImage)
+		require.NoError(t, err)
+		assert.Equal(t, plainImage, img, "kept the existing image until approved")
+		pending := c.GetPendingMaintenance()
+		require.Len(t, pending, 1)
+		assert.Equal(t, controller.MaintenanceDowntime, pending[0].Severity,
+			"a single replica restarting is the outage, not a blip with a failover target")
+	})
+
 	t.Run("switching to gis on an existing instance applies once approved", func(t *testing.T) {
 		t.Parallel()
 		token := "gis-image-" + gisImage
 		c := gisTestContext(t, &corev1alpha1.MaintenanceSpec{Approved: token})
 		engine := corev1alpha1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
-		img, err := resolveEngineImage(c, spec, engine, "18.7.1-2", plainImage)
+		img, err := resolveEngineImage(c, live, spec, engine, "18.7.1-2", plainImage)
 		require.NoError(t, err)
 		assert.Equal(t, gisImage, img)
 	})
@@ -223,7 +251,7 @@ func TestResolveEngineImage(t *testing.T) {
 		t.Parallel()
 		c := gisTestContext(t, nil)
 		engine := corev1alpha1.ComponentSpec{}
-		img, err := resolveEngineImage(c, spec, engine, "18.7.1-2", gisImage)
+		img, err := resolveEngineImage(c, live, spec, engine, "18.7.1-2", gisImage)
 		require.NoError(t, err)
 		assert.Equal(t, gisImage, img, "kept the existing gis image until approved")
 		assert.True(t, c.MaintenanceRequested())

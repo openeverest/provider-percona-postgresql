@@ -19,16 +19,17 @@ import (
 // when the cluster doesn't exist yet or the sidecar isn't configured yet: in
 // either case there is nothing running to disrupt, so desiredImage applies
 // directly. Once a sidecar is running, a desiredImage that differs goes
-// through maintenance approval as a rolling restart, exactly like
-// resolveEngineImage's gis flavor switch; held, the existing image keeps
-// running until approved.
-func gatedSidecarImage(c *controller.Context, component, existingImage, desiredImage string) string {
+// through maintenance approval at severity (see engineRestartSeverity and
+// pgBouncerRestartSeverity, depending which pods the sidecar runs in),
+// exactly like resolveEngineImage's gis flavor switch; held, the existing
+// image keeps running until approved.
+func gatedSidecarImage(c *controller.Context, severity controller.MaintenanceSeverity, component, existingImage, desiredImage string) string {
 	if desiredImage == "" || existingImage == "" || existingImage == desiredImage {
 		return desiredImage
 	}
 	token := component + "-image-" + desiredImage
 	description := fmt.Sprintf("update the %s image to %s", component, desiredImage)
-	if !c.RequestMaintenance(token, description, controller.MaintenanceRollingRestart) {
+	if !c.RequestMaintenance(token, description, severity) {
 		return existingImage
 	}
 	return desiredImage

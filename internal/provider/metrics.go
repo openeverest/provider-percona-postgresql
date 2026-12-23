@@ -98,7 +98,7 @@ func configureMetricsExporters(c *controller.Context, cluster *pgv2.PerconaPGClu
 	}
 	for i := range cluster.Spec.InstanceSets {
 		set := &cluster.Spec.InstanceSets[i]
-		image := gatedSidecarImage(c, "postgres_exporter",
+		image := gatedSidecarImage(c, engineRestartSeverity(live), "postgres_exporter",
 			existingInstanceSetSidecarImage(live, set.Name, postgresExporterContainerName), postgresImage)
 		set.Sidecars = append(set.Sidecars, postgresExporterSidecar(image, secretName, postgresPort, runAsUser))
 	}
@@ -111,7 +111,7 @@ func configureMetricsExporters(c *controller.Context, cluster *pgv2.PerconaPGClu
 	if bouncer.Port != nil {
 		bouncerPort = *bouncer.Port
 	}
-	pgbouncerImage = gatedSidecarImage(c, "pgbouncer_exporter",
+	pgbouncerImage = gatedSidecarImage(c, pgBouncerRestartSeverity(live), "pgbouncer_exporter",
 		existingPGBouncerSidecarImage(live, pgbouncerExporterContainerName), pgbouncerImage)
 	bouncer.Sidecars = append(bouncer.Sidecars, pgbouncerExporterSidecar(pgbouncerImage, secretName, bouncerPort, runAsUser))
 	if bouncer.Config.Global == nil {

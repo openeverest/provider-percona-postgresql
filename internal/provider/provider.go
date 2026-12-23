@@ -198,29 +198,28 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if parsedMajor, ok := parseMajorVersion(engineVersion); ok {
 		cluster.Spec.PostgresVersion = parsedMajor
 	}
-	existingImage := ""
-	existingUserSecretName := ""
 	existingLogCollectorImage := ""
-	existingPGBackRestImage := ""
-	if existing := (&pgv2.PerconaPGCluster{}); c.Get(existing, c.Name()) == nil {
-		existingImage = existing.Spec.Image
-		existingUserSecretName = explicitPostgresUserSecretName(existing)
-		if existing.Spec.LogCollector != nil {
-			existingLogCollectorImage = existing.Spec.LogCollector.Image
-		}
-		existingPGBackRestImage = existing.Spec.Backups.PGBackRest.Image
+	live, err := getLiveCluster(c)
+	if err != nil {
+		return err
 	}
+	existingImage := live.Spec.Image
+	existingUserSecretName := explicitPostgresUserSecretName(live)
+	if live.Spec.LogCollector != nil {
+		existingLogCollectorImage = live.Spec.LogCollector.Image
+	}
+	existingPGBackRestImage := live.Spec.Backups.PGBackRest.Image
 	gisEnabled, err := engineGISEnabled(engine)
 	if err != nil {
 		return err
 	}
-	cluster.Spec.Image, err = resolveEngineImage(c, providerSpec, engine, engineVersion, existingImage)
+	cluster.Spec.Image, err = resolveEngineImage(c, live, providerSpec, engine, engineVersion, existingImage)
 	if err != nil {
 		return err
 	}
 	if cluster.Spec.Backups.PGBackRest.Image == "" {
 		if image := controller.GetDefaultImage(providerSpec, componentTypePGBackRest); image != "" {
-			cluster.Spec.Backups.PGBackRest.Image = gatedSidecarImage(c, "pgBackRest", existingPGBackRestImage, image)
+			cluster.Spec.Backups.PGBackRest.Image = gatedSidecarImage(c, engineRestartSeverity(live), "pgBackRest", existingPGBackRestImage, image)
 		} else {
 			return fmt.Errorf("cannot resolve default pgbackrest image from versions catalog")
 		}
@@ -288,7 +287,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := applyLogCollector(c, cluster, logCollector, existingLogCollectorImage, controller.GetDefaultImage(providerSpec, componentTypeFluentBit)); err != nil {
+	if err := applyLogCollector(c, live, cluster, logCollector, existingLogCollectorImage, controller.GetDefaultImage(providerSpec, componentTypeFluentBit)); err != nil {
 		return err
 	}
 

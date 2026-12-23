@@ -57,7 +57,7 @@ func convergedCRVersion(c *controller.Context) (string, error) {
 	}
 	approved := c.RequestMaintenance(token,
 		"Apply the new operator compatibility version (causes a rolling restart)",
-		controller.MaintenanceRollingRestart)
+		crVersionSeverity(current))
 	if approved {
 		return operatorVer, nil
 	}

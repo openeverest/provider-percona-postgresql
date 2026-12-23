@@ -346,7 +346,7 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 		if pgBackRestImage == "" {
 			return &controller.BackupConfigError{Reason: "BackupImageUnavailable", Message: "cannot resolve default pgbackrest image from provider versions catalog"}
 		}
-		pgCluster.Spec.Backups.PGBackRest.Image = gatedSidecarImage(c, "pgBackRest", live.Spec.Backups.PGBackRest.Image, pgBackRestImage)
+		pgCluster.Spec.Backups.PGBackRest.Image = gatedSidecarImage(c, engineRestartSeverity(live), "pgBackRest", live.Spec.Backups.PGBackRest.Image, pgBackRestImage)
 	}
 
 	// Build a stable slot assignment: read existing mapping from the annotation
