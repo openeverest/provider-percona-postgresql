@@ -1501,4 +1501,54 @@ func TestApplyBackupSettings(t *testing.T) {
 		assert.Empty(t, cluster.Spec.Backups.PGBackRest.Repos)
 		assert.Equal(t, `{"fresh":0}`, cluster.Annotations[repoSlotMapAnnotation])
 	})
+
+	// Sync resolves and gates pgCluster.Spec.Backups.PGBackRest.Image before
+	// calling applyBackupSettings (see provider.go), independent of whether
+	// backups are enabled. applyBackupSettings must leave that value alone
+	// rather than overwrite it with the ungated catalog default: doing so
+	// would roll pgBackRest's pods on a provider upgrade without maintenance
+	// approval (the bug this test guards against).
+	t.Run("does not overwrite an image already resolved by the caller", func(t *testing.T) {
+		t.Parallel()
+
+		const heldImage = "percona/pgbackrest:2.55.0"
+		c := newRepoTestContext(t, backupInstance("aws"), s3Storage("aws", awsParameters, nil)...)
+		cluster := &pgv2.PerconaPGCluster{}
+		cluster.Spec.Backups.PGBackRest.Image = heldImage
+
+		require.NoError(t, applyBackupSettings(c, cluster))
+
+		assert.Equal(t, heldImage, cluster.Spec.Backups.PGBackRest.Image)
+	})
+
+	// A direct caller that doesn't pre-resolve the image (unlike Sync) still
+	// gets one, gated against the live cluster's current image.
+	t.Run("resolves and gates the image as a fallback when the caller left it unset", func(t *testing.T) {
+		t.Parallel()
+
+		const (
+			oldImage = "percona/pgbackrest:2.55.0"
+			newImage = "percona/pgbackrest:2.56.0"
+		)
+		live := liveBackupCluster(`{"aws":0}`)
+		live.Spec.Backups.PGBackRest.Image = oldImage
+		c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), live)...)
+		cluster := &pgv2.PerconaPGCluster{}
+
+		require.NoError(t, applyBackupSettings(c, cluster))
+
+		assert.Equal(t, oldImage, cluster.Spec.Backups.PGBackRest.Image, "kept the existing image until approved")
+		assert.True(t, c.MaintenanceRequested())
+
+		t.Run("applies once approved", func(t *testing.T) {
+			approvedIn := backupInstance("aws")
+			approvedIn.Spec.Maintenance = &corev1alpha1.MaintenanceSpec{Approved: "pgBackRest-image-" + newImage}
+			approvedC := newRepoTestContext(t, approvedIn, append(s3Storage("aws", awsParameters, nil), live)...)
+			approvedCluster := &pgv2.PerconaPGCluster{}
+
+			require.NoError(t, applyBackupSettings(approvedC, approvedCluster))
+
+			assert.Equal(t, newImage, approvedCluster.Spec.Backups.PGBackRest.Image)
+		})
+	})
 }

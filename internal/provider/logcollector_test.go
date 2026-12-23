@@ -4,11 +4,24 @@ import (
 	"testing"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
+
+// sidecarTestContext returns a Context for a minimal Instance named
+// "pg-sidecar", with maintenance set as given. It backs the gatedSidecarImage
+// tests in this file, which don't need a fake client: applyLogCollector
+// never reads the cluster back from it.
+func sidecarTestContext(t *testing.T, maintenance *corev1alpha1.MaintenanceSpec) *controller.Context {
+	t.Helper()
+	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-sidecar", Namespace: "default"}}
+	in.Spec.Maintenance = maintenance
+	return controller.NewContext(t.Context(), nil, in, "provider-percona-postgresql")
+}
 
 func TestLogCollectorEnabled(t *testing.T) {
 	t.Parallel()
@@ -62,8 +75,9 @@ func TestApplyLogCollector(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			c := sidecarTestContext(t, nil)
 			cluster := &pgv2.PerconaPGCluster{}
-			err := applyLogCollector(cluster, tt.enabled, tt.image)
+			err := applyLogCollector(c, cluster, tt.enabled, "", tt.image)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				return
@@ -80,4 +94,47 @@ func TestApplyLogCollector(t *testing.T) {
 			assert.Equal(t, "200Mi", cluster.Spec.LogCollector.Resources.Limits.Memory().String())
 		})
 	}
+}
+
+// TestApplyLogCollectorGatesCatalogBumps covers the case a plain
+// enabled/image table can't: a provider upgrade bumping the catalog's
+// fluentbit default on an Instance that already runs the log collector must
+// not roll its pods without approval (see gatedSidecarImage).
+func TestApplyLogCollectorGatesCatalogBumps(t *testing.T) {
+	t.Parallel()
+
+	const (
+		oldImage = "percona/fluentbit:5.1.1-1"
+		newImage = "percona/fluentbit:5.1.4-2"
+	)
+
+	t.Run("a catalog bump on an existing cluster is held without approval", func(t *testing.T) {
+		t.Parallel()
+		c := sidecarTestContext(t, nil)
+		cluster := &pgv2.PerconaPGCluster{}
+		require.NoError(t, applyLogCollector(c, cluster, new(true), oldImage, newImage))
+		require.NotNil(t, cluster.Spec.LogCollector)
+		assert.Equal(t, oldImage, cluster.Spec.LogCollector.Image, "kept the existing image until approved")
+		assert.True(t, c.MaintenanceRequested())
+	})
+
+	t.Run("applies once approved", func(t *testing.T) {
+		t.Parallel()
+		token := "log collector-image-" + newImage
+		c := sidecarTestContext(t, &corev1alpha1.MaintenanceSpec{Approved: token})
+		cluster := &pgv2.PerconaPGCluster{}
+		require.NoError(t, applyLogCollector(c, cluster, new(true), oldImage, newImage))
+		require.NotNil(t, cluster.Spec.LogCollector)
+		assert.Equal(t, newImage, cluster.Spec.LogCollector.Image)
+	})
+
+	t.Run("a new cluster applies the catalog image immediately", func(t *testing.T) {
+		t.Parallel()
+		c := sidecarTestContext(t, nil)
+		cluster := &pgv2.PerconaPGCluster{}
+		require.NoError(t, applyLogCollector(c, cluster, new(true), "", newImage))
+		require.NotNil(t, cluster.Spec.LogCollector)
+		assert.Equal(t, newImage, cluster.Spec.LogCollector.Image)
+		assert.False(t, c.MaintenanceRequested(), "no existing image to restart, nothing to gate")
+	})
 }

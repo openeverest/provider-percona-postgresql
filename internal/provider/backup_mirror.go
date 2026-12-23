@@ -325,19 +325,33 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 		return &controller.BackupConfigError{Reason: reason, Message: err.Error()}
 	}
 
-	providerSpec, err := c.ProviderSpec()
-	if err != nil {
-		return err
+	// pgCluster.Spec.Backups.PGBackRest.Image is normally already resolved
+	// and gated by Sync before this is called (see provider.go), independent
+	// of whether backups are enabled: pgBackRest is also used for WAL
+	// archiving and replica bootstrap. Only resolve it here as a fallback for
+	// callers that build pgCluster from scratch: re-resolving it
+	// unconditionally would overwrite Sync's gating with the ungated catalog
+	// default, letting a provider upgrade that bumps it roll the pgBackRest
+	// pods without maintenance approval.
+	live := &pgv2.PerconaPGCluster{}
+	if err := c.Get(live, c.Instance().Name); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("get existing PerconaPGCluster for slot map: %w", err)
+	}
+	if pgCluster.Spec.Backups.PGBackRest.Image == "" {
+		providerSpec, err := c.ProviderSpec()
+		if err != nil {
+			return err
+		}
+		pgBackRestImage := controller.GetDefaultImage(providerSpec, componentTypePGBackRest)
+		if pgBackRestImage == "" {
+			return &controller.BackupConfigError{Reason: "BackupImageUnavailable", Message: "cannot resolve default pgbackrest image from provider versions catalog"}
+		}
+		pgCluster.Spec.Backups.PGBackRest.Image = gatedSidecarImage(c, "pgBackRest", live.Spec.Backups.PGBackRest.Image, pgBackRestImage)
 	}
 
-	// Resolve pgBackRest image.
-	pgBackRestImage := controller.GetDefaultImage(providerSpec, componentTypePGBackRest)
-	if pgBackRestImage == "" {
-		return &controller.BackupConfigError{Reason: "BackupImageUnavailable", Message: "cannot resolve default pgbackrest image from provider versions catalog"}
-	}
-
-	pgCluster.Spec.Backups.PGBackRest.Image = pgBackRestImage
-
+	// Build a stable slot assignment: read existing mapping from the annotation
+	// on the LIVE PGCluster (not the fresh in-memory one we're building), then
+	// preserve slots for storages that still exist and assign free slots to new ones.
 	if len(c.Instance().Spec.Backup.Storages) == 0 {
 		return &controller.BackupConfigError{Reason: "NoStoragesConfigured", Message: "spec.backup.enabled=true requires at least one storage"}
 	}
@@ -347,13 +361,6 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 		}
 	}
 
-	// Build a stable slot assignment: read existing mapping from the annotation
-	// on the LIVE PGCluster (not the fresh in-memory one we're building), then
-	// preserve slots for storages that still exist and assign free slots to new ones.
-	live := &pgv2.PerconaPGCluster{}
-	if err := c.Get(live, c.Instance().Name); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("get existing PerconaPGCluster for slot map: %w", err)
-	}
 	slotMap := reconcileRepoSlotMap(loadRepoSlotMap(live), c.Instance().Spec.Backup.Storages)
 
 	rendered, err := buildPGBackRestRepos(c, live, slotMap)
