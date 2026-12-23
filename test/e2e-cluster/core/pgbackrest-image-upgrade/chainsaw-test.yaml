@@ -16,7 +16,11 @@ spec:
     Because the engine has a single replica here, that action must be
     classified Downtime, not RollingRestart: there is no second replica to
     fail over to while the pod restarts. Once approved, the image converges
-    to the catalog default and the cluster stays ready.
+    to the catalog default and the cluster stays ready. Throughout, the
+    single engine pod's UID is tracked directly: unchanged while the bump is
+    held proves adoption really did not roll it (not just that the CR field
+    reads right), and it changing only after approval proves the gate isn't
+    simply never wiring the image up at all.
   catch:
     - script:
         content: kubectl -n $NAMESPACE get instance,perconapgclusters.pgv2.percona.com -o yaml
@@ -67,6 +71,29 @@ spec:
                 echo "catalog default already matches the adopted-image fixture; pick another fixture version" >&2
                 exit 1
               fi
+
+    - name: record-engine-pod-uid
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              # The single engine pod, identified by the UID kubelet/the
+              # kubelet-apiserver assign it at creation: it only changes
+              # when the pod is actually deleted and recreated, which is
+              # what "rolls the pod" means at the k8s level - unlike the
+              # PerconaPGCluster spec field, which could read "held" while
+              # the operator still restarts the pod for an unrelated reason.
+              for i in $(seq 1 30); do
+                POD_UID="$(kubectl get pods -n ${NAMESPACE} \
+                  -l postgres-operator.crunchydata.com/cluster=pg-pgbackrest-upgrade,postgres-operator.crunchydata.com/data=postgres \
+                  -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null || true)"
+                [ -n "$POD_UID" ] && break
+                sleep 2
+              done
+              echo "engine pod UID before adoption: ${POD_UID}"
+              test -n "${POD_UID}"
+              echo "${POD_UID}" > "/tmp/pg-pgbackrest-pod-uid-${NAMESPACE}"
 
     - name: simulate-adopted-cluster
       try:
@@ -120,6 +147,18 @@ spec:
                   -o jsonpath='{.spec.backups.pgbackrest.image}')"
                 echo "pgBackRest image while held: ${CURRENT_IMAGE}"
                 test "${CURRENT_IMAGE}" = "${ADOPTED_IMAGE}"
+
+                # The held CR field is necessary but not sufficient: confirm
+                # the engine pod itself - where pgBackRest actually runs as
+                # a sidecar - was never deleted/recreated over this same
+                # window, which is what "rolls the pod" means at the k8s
+                # level.
+                POD_UID_BEFORE="$(cat /tmp/pg-pgbackrest-pod-uid-${NAMESPACE})"
+                POD_UID_NOW="$(kubectl get pods -n ${NAMESPACE} \
+                  -l postgres-operator.crunchydata.com/cluster=pg-pgbackrest-upgrade,postgres-operator.crunchydata.com/data=postgres \
+                  -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null || true)"
+                echo "engine pod UID while held: ${POD_UID_NOW} (was ${POD_UID_BEFORE})"
+                test "${POD_UID_NOW}" = "${POD_UID_BEFORE}"
                 sleep 2
               done
 
@@ -159,6 +198,19 @@ spec:
               done
               echo "pendingMaintenance after approval: ${PENDING:-<empty>}"
               test -z "${PENDING}"
+        - script:
+            # Confirm approval drove a real pod roll (not just a field that
+            # was never actually wired up): the engine pod's UID must differ
+            # from the one recorded before the bump was held.
+            timeout: 60s
+            content: |
+              set -e
+              POD_UID_BEFORE="$(cat /tmp/pg-pgbackrest-pod-uid-${NAMESPACE})"
+              POD_UID_AFTER="$(kubectl get pods -n ${NAMESPACE} \
+                -l postgres-operator.crunchydata.com/cluster=pg-pgbackrest-upgrade,postgres-operator.crunchydata.com/data=postgres \
+                -o jsonpath='{.items[0].metadata.uid}')"
+              echo "engine pod UID after approval: ${POD_UID_AFTER} (was ${POD_UID_BEFORE})"
+              test "${POD_UID_AFTER}" != "${POD_UID_BEFORE}"
       catch:
         - script:
             content: |
@@ -177,6 +229,6 @@ spec:
             content: |
               kubectl delete instance/pg-pgbackrest-upgrade -n $NAMESPACE --ignore-not-found --wait=true --timeout=150s || true
               rm -f "/tmp/pg-pgbackrest-token-${NAMESPACE}" "/tmp/pg-pgbackrest-default-image-${NAMESPACE}" \
-                "/tmp/pg-pgbackrest-adopted-image-${NAMESPACE}" || true
+                "/tmp/pg-pgbackrest-adopted-image-${NAMESPACE}" "/tmp/pg-pgbackrest-pod-uid-${NAMESPACE}" || true
 
 
