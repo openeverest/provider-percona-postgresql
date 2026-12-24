@@ -160,6 +160,13 @@ func (p *Provider) Sync(c *controller.Context) error {
 		bundleComponents = bundle.Components
 	}
 
+	existingLogCollectorImage := ""
+	live, err := getLiveCluster(c)
+	if err != nil {
+		return err
+	}
+	clusterExists := live.ResourceVersion != ""
+
 	// Get the engine component spec
 	engine := c.Instance().Spec.Components[common.ComponentEngine]
 	engineReplicas, ok := componentReplicas(c.Instance(), common.ComponentEngine)
@@ -173,7 +180,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if engine.Resources != nil {
 		cluster.Spec.InstanceSets[0].Resources = *engine.Resources
 	}
-	defaultRequestsToLimits(&cluster.Spec.InstanceSets[0].Resources)
+	defaultRequestsToLimits(&cluster.Spec.InstanceSets[0].Resources, existingInstanceSetRequests(live), clusterExists)
 	if engine.Storage != nil {
 		if cluster.Spec.InstanceSets[0].DataVolumeClaimSpec.Resources.Requests == nil {
 			cluster.Spec.InstanceSets[0].DataVolumeClaimSpec.Resources.Requests = corev1.ResourceList{}
@@ -196,11 +203,6 @@ func (p *Provider) Sync(c *controller.Context) error {
 
 	if parsedMajor, ok := parseMajorVersion(engineVersion); ok {
 		cluster.Spec.PostgresVersion = parsedMajor
-	}
-	existingLogCollectorImage := ""
-	live, err := getLiveCluster(c)
-	if err != nil {
-		return err
 	}
 	existingImage := live.Spec.Image
 	existingUserSecretName := explicitPostgresUserSecretName(live)
@@ -241,7 +243,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if proxy.Resources != nil {
 		cluster.Spec.Proxy.PGBouncer.Resources = *proxy.Resources
 	}
-	defaultRequestsToLimits(&cluster.Spec.Proxy.PGBouncer.Resources)
+	defaultRequestsToLimits(&cluster.Spec.Proxy.PGBouncer.Resources, existingPGBouncerRequests(live), clusterExists)
 	applyProxyScheduling(cluster.Spec.Proxy.PGBouncer, proxy.SchedulingPolicy, c.PodLabels(common.ComponentProxy))
 	if proxy.Image != "" {
 		cluster.Spec.Proxy.PGBouncer.Image = proxy.Image
@@ -431,7 +433,21 @@ func postgresUserSecretName(cluster *pgv2.PerconaPGCluster) string {
 	return cluster.Name + "-pguser-" + defaultUsername
 }
 
-func defaultRequestsToLimits(res *corev1.ResourceRequirements) {
+// defaultRequestsToLimits fills in a request for every limit that has none,
+// so pods get QoS-guaranteed scheduling by default without the owner having
+// to spell out requests identical to the limits they already set.
+//
+// existingRequests is what the live cluster already runs for this component
+// (nil before it exists, or for a resource name it never had a request
+// for). clusterExists distinguishes those two nil cases: for a cluster
+// being created, a defaulted request is new information, not a change, so
+// it applies directly. For a cluster that already exists, defaulting a
+// request it never had (e.g. one OpenEverest v1 created, which set limits
+// only) would silently edit its pod template and roll every pod for a
+// no-op resource change; existingRequests[name] is instead preserved as-is,
+// and a limit with no prior request of its own is left unset rather than
+// defaulted now.
+func defaultRequestsToLimits(res *corev1.ResourceRequirements, existingRequests corev1.ResourceList, clusterExists bool) {
 	if res == nil || len(res.Limits) == 0 {
 		return
 	}
@@ -439,11 +455,38 @@ func defaultRequestsToLimits(res *corev1.ResourceRequirements) {
 		if _, ok := res.Requests[name]; ok {
 			continue
 		}
+		value, hadRequest := existingRequests[name]
+		if !hadRequest {
+			if clusterExists {
+				continue
+			}
+			value = limit
+		}
 		if res.Requests == nil {
 			res.Requests = corev1.ResourceList{}
 		}
-		res.Requests[name] = limit
+		res.Requests[name] = value
 	}
+}
+
+// existingInstanceSetRequests returns the live cluster's existing resource
+// requests for its first (and only) instance set, nil when the cluster
+// doesn't exist yet.
+func existingInstanceSetRequests(live *pgv2.PerconaPGCluster) corev1.ResourceList {
+	if len(live.Spec.InstanceSets) == 0 {
+		return nil
+	}
+	return live.Spec.InstanceSets[0].Resources.Requests
+}
+
+// existingPGBouncerRequests returns the live cluster's existing PgBouncer
+// resource requests, nil when the cluster or PgBouncer isn't configured
+// yet.
+func existingPGBouncerRequests(live *pgv2.PerconaPGCluster) corev1.ResourceList {
+	if live.Spec.Proxy == nil || live.Spec.Proxy.PGBouncer == nil {
+		return nil
+	}
+	return live.Spec.Proxy.PGBouncer.Resources.Requests
 }
 
 func applyServiceExpose(cluster *pgv2.PerconaPGCluster, engine, proxy corev1alpha1.ComponentSpec) {
