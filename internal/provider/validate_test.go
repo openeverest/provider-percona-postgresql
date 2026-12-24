@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -347,6 +348,7 @@ func TestValidateLegacyStorageSize(t *testing.T) {
 		name    string
 		in, old *corev1alpha1.Instance
 		want    []string
+		warns   bool
 	}{
 		{
 			name: "create without a size",
@@ -354,13 +356,19 @@ func TestValidateLegacyStorageSize(t *testing.T) {
 			want: sizePath,
 		},
 		{
-			name: "reconcile of a stored Instance without a size",
-			in:   stored(sizeless(validationtest.Load(t, clusterFixture))),
+			name:  "reconcile of a stored Instance without a size",
+			in:    stored(sizeless(validationtest.Load(t, clusterFixture))),
+			warns: true,
 		},
 		{
-			name: "update of an Instance that had no size",
-			in:   stored(sizeless(validationtest.Load(t, clusterFixture))),
-			old:  stored(sizeless(validationtest.Load(t, clusterFixture))),
+			name:  "update of an Instance that had no size",
+			in:    stored(sizeless(validationtest.Load(t, clusterFixture))),
+			old:   stored(sizeless(validationtest.Load(t, clusterFixture))),
+			warns: true,
+		},
+		{
+			name: "reconcile of a stored Instance with a size",
+			in:   stored(validationtest.Load(t, clusterFixture)),
 		},
 		{
 			name: "update that removes the size",
@@ -378,6 +386,12 @@ func TestValidateLegacyStorageSize(t *testing.T) {
 				got = append(got, err.Field)
 			}
 			assert.Equal(t, tt.want, got, "errors: %v", res.Errors)
+			if tt.warns {
+				require.Len(t, res.Warnings, 1)
+				assert.Contains(t, res.Warnings[0], "spec.components[engine].storage.size is not set")
+			} else {
+				assert.Empty(t, res.Warnings)
+			}
 		})
 	}
 }

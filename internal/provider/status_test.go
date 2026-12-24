@@ -642,8 +642,8 @@ func TestStatus(t *testing.T) {
 			}},
 		},
 		{
-			// Legacy path: an Instance stored before the size was required.
-			// Its volumes keep the size its cluster asks for.
+			// Legacy path: an Instance stored before the size was required
+			// stays Ready, with no problem; Validate warns instead.
 			name: "an Instance with no storage size",
 			spec: []func(*corev1alpha1.InstanceSpec){func(spec *corev1alpha1.InstanceSpec) {
 				spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{Replicas: new(int32(3))}
@@ -652,10 +652,6 @@ func TestStatus(t *testing.T) {
 			objs:      rolledOut(),
 			converged: true,
 			available: controller.Available,
-			problems: []controller.Problem{{
-				Reason:  reasonStorageSizeRequired,
-				Message: "set it to 10Gi to keep them as they are",
-			}},
 		},
 		{
 			name:      "the operator still reports a refused resize that was reverted",

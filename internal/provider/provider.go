@@ -177,8 +177,14 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if len(cluster.Spec.InstanceSets) == 0 {
 		cluster.Spec.InstanceSets = pgv2.PGInstanceSets{{Name: "instance1"}}
 	}
+	legacySize := legacyStorageSize(live)
+	if !hasEngineStorageSize(engine) {
+		// Legacy path, see legacyEngineStorage: Validate warns as well.
+		l.Info("The Instance sets no engine storage size; keeping the volumes at their current size",
+			"field", "spec.components."+common.ComponentEngine+".storage.size", "size", legacySize.String())
+	}
 	applyEngineSizing(&cluster.Spec.InstanceSets[0], engine, engineReplicas,
-		existingInstanceSetRequests(live), clusterExists, legacyStorageSize(live))
+		existingInstanceSetRequests(live), clusterExists, legacySize)
 	if engine.SchedulingPolicy != nil && engine.SchedulingPolicy.Affinity != nil {
 		cluster.Spec.InstanceSets[0].Affinity = engine.SchedulingPolicy.Affinity
 	}

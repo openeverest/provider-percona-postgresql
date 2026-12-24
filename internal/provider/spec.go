@@ -25,7 +25,8 @@ const (
 //
 // Legacy path: only an Instance stored before Validate required the size
 // reaches Sync without one. It keeps the size its volumes were created with,
-// so an upgrade resizes nothing, and Status reports StorageSizeRequired. Remove
+// so an upgrade resizes nothing, and stays Ready: Validate warns, which the
+// runtime records as a Warning Event, and Sync logs the size to write. Remove
 // it once minUpgradableFrom passes the last pre-GA release.
 const legacyEngineStorage = "1Gi"
 
