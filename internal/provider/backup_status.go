@@ -19,6 +19,7 @@ import (
 const (
 	pitrReasonWindowAvailable = "WindowAvailable"
 	pitrReasonNoBackups       = "NoRestorableBackup"
+	pitrReasonNotTracked      = "RestorableTimeNotTracked"
 )
 
 var _ controller.InstanceBackupStatusReporter = (*Provider)(nil)
@@ -53,7 +54,7 @@ func (p *Provider) BackupStorageStatuses(c *controller.Context) ([]corev1alpha1.
 		entry := corev1alpha1.InstanceBackupStorageStatus{Name: s.StorageRef.Name}
 		if s.PITR != nil && s.PITR.Enabled {
 			repoName, _ := storageNameToRepoName(c, s.StorageRef.Name, pgCluster)
-			entry.PITR = pitrWindow(collectRepoBackups(list.Items, c.Name(), repoName))
+			entry.PITR = pitrWindow(collectRepoBackups(list.Items, c.Name(), repoName), tracksRestorableTime(pgCluster))
 		}
 		out = append(out, entry)
 	}
@@ -114,7 +115,12 @@ func collectRepoBackups(all []pgv2.PerconaPGBackup, cluster, repoName string) []
 // The latest is taken as the maximum across backups rather than off the newest
 // backup only, so the window stays correct in the interval before a brand-new
 // backup has been stamped.
-func pitrWindow(backups []pgv2.PerconaPGBackup) *corev1alpha1.InstanceBackupStoragePITRStatus {
+//
+// tracking says whether the operator tracks the latest restorable time on the
+// cluster (see tracksRestorableTime). It only picks the reason reported while
+// no backup carries one: a time published while tracking was on still bounds
+// WAL the repo holds.
+func pitrWindow(backups []pgv2.PerconaPGBackup, tracking bool) *corev1alpha1.InstanceBackupStoragePITRStatus {
 	if len(backups) == 0 {
 		return &corev1alpha1.InstanceBackupStoragePITRStatus{
 			State:   corev1alpha1.PITRStateUnavailable,
@@ -123,25 +129,34 @@ func pitrWindow(backups []pgv2.PerconaPGBackup) *corev1alpha1.InstanceBackupStor
 		}
 	}
 
+	// PITRestoreDateTime decodes a JSON null as the zero time rather than
+	// nil, so the zero time means unset too.
 	var latest *metav1.Time
 	for i := range backups {
-		if t := backups[i].Status.LatestRestorableTime.Time; t != nil && (latest == nil || t.After(latest.Time)) {
+		if t := backups[i].Status.LatestRestorableTime.Time; t != nil && !t.IsZero() && (latest == nil || t.After(latest.Time)) {
 			latest = t
 		}
 	}
 
-	// The operator has not published an end for the WAL stream yet, so nothing
-	// is restorable by time even though a base exists.
-	//
-	// applyBackupSettings (backup_mirror.go) keeps trackLatestRestorableTime
-	// off, so status.latestRestorableTime never gets populated and this
-	// branch is permanent, not transient: see
-	// https://github.com/openeverest/provider-percona-postgresql/issues/156.
 	if latest == nil {
+		// applyBackupSettings (backup_mirror.go) keeps trackLatestRestorableTime
+		// off unless the operator keeps archive-push's exit status, so nothing
+		// ever publishes an end: see trackLatestRestorableTime and
+		// https://github.com/openeverest/provider-percona-postgresql/issues/171.
+		if !tracking {
+			return &corev1alpha1.InstanceBackupStoragePITRStatus{
+				State:  corev1alpha1.PITRStateUnavailable,
+				Reason: pitrReasonNotTracked,
+				Message: "The operator does not track a restorable time on this cluster: that needs Percona Operator for PostgreSQL " +
+					minRestorableTimeOperatorVersion + " or later and, on a cluster that already exists, an approved maintenance action (see status.pendingMaintenance)",
+			}
+		}
+		// The operator's WAL watcher stamps the cluster's newest backup, and
+		// only with a commit archived after that backup started.
 		return &corev1alpha1.InstanceBackupStoragePITRStatus{
 			State:   corev1alpha1.PITRStateUnavailable,
 			Reason:  pitrReasonNoBackups,
-			Message: "The operator does not report a restorable time on this storage",
+			Message: "The operator has not reported a restorable time on this storage yet: it does once a transaction committed after the newest backup started is archived",
 		}
 	}
 
