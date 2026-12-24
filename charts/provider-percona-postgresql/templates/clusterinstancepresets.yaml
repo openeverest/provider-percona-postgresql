@@ -3,11 +3,16 @@ Renders the ClusterInstancePresets of .Values.presets. The preset with
 default: true is the default for its topology, for clients to pre-select and
 write into the Instance. Capacity has no server default (spec 015), so the
 default preset is where a zero-config Instance gets its sizing. At most one preset per topology may be the default.
+Clients match the default on provider and topology, so a default preset must
+set spec.topology.type.
 */}}
 {{- $defaults := dict }}
 {{- range $preset := .Values.presets }}
 {{- if and $preset.enabled $preset.default }}
-{{- $topology := $preset.spec.topology.type | default "cluster" }}
+{{- $topology := dig "topology" "type" "" ($preset.spec | default dict) }}
+{{- if not $topology }}
+{{- fail (printf "preset %s is a default preset but sets no spec.topology.type: clients pick the default by provider and topology, so a default preset must name its topology" $preset.name) }}
+{{- end }}
 {{- if hasKey $defaults $topology }}
 {{- fail (printf "presets %s and %s are both the default for topology %s" (get $defaults $topology) $preset.name $topology) }}
 {{- end }}

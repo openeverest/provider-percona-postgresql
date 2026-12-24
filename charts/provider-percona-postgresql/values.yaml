@@ -110,7 +110,8 @@ provider:
 # openeverest.io/default-preset: "true", which makes it the default for its
 # topology, for clients to pre-select and write into the Instance (spec 015).
 # Capacity has no server default, so this is where a zero-config Instance gets
-# its sizing. At most one preset per topology may be the default.
+# its sizing. At most one preset per topology may be the default, and it must
+# set spec.topology.type.
 # The default preset carries v1's "small" size, and the wizard's pre-filled
 # values must equal it (TestDefaultSourcesAgree).
 presets:

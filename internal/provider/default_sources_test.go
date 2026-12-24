@@ -160,7 +160,7 @@ func TestDefaultSourcesAgree(t *testing.T) {
 		}
 	}
 	require.Len(t, defaultPresets, 1, "the chart must ship one default preset for the cluster topology")
-	assert.Equal(t, "cluster", preset["spec.topology.type"])
+	require.Equal(t, "cluster", preset["spec.topology.type"], "default preset %s names the cluster topology", defaultPresets[0])
 
 	// defaultSpec carries no capacity of its own.
 	spec := defaultSpec()
