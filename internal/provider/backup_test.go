@@ -342,3 +342,80 @@ func TestResolveBackupSource(t *testing.T) {
 		assert.Contains(t, pending.Message, "not supported")
 	})
 }
+
+// TestImmutableBackupSpecChangeMessage covers #154: an unchanged Backup spec
+// must not be reported as an immutable change just because its storage name
+// ("s3-main") differs textually from the PerconaPGBackup's repo slot
+// ("repo1").
+func TestImmutableBackupSpecChangeMessage(t *testing.T) {
+	t.Parallel()
+
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, pgv2.AddToScheme(scheme))
+
+	instance := &corev1alpha1.Instance{
+		ObjectMeta: metav1.ObjectMeta{Name: "pg-prod", Namespace: "everest"},
+		Spec: corev1alpha1.InstanceSpec{
+			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			Backup: &corev1alpha1.InstanceBackupSpec{
+				Enabled:  true,
+				ClassRef: apicommon.ObjectRef{Name: "pg"},
+				Storages: []corev1alpha1.InstanceBackupStorage{
+					{StorageRef: apicommon.ObjectRef{Name: "s3-main"}},
+				},
+			},
+		},
+	}
+	pgCluster := &pgv2.PerconaPGCluster{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "pg-prod",
+			Namespace: "everest",
+			Annotations: map[string]string{
+				repoSlotMapAnnotation: `{"s3-main":0}`,
+			},
+		},
+	}
+	newCtx := func() *controller.Context {
+		k8sClient := fake.NewClientBuilder().
+			WithScheme(scheme).
+			WithObjects(instance.DeepCopy(), pgCluster.DeepCopy()).
+			Build()
+		return controller.NewContext(context.Background(), k8sClient, instance.DeepCopy(), "provider-percona-postgresql")
+	}
+	repo1 := "repo1"
+	backup := &backupv1alpha1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "everest"},
+		Spec: backupv1alpha1.BackupSpec{
+			Origin:     backupv1alpha1.BackupOrigin{InstanceRef: &apicommon.ObjectRef{Name: "pg-prod"}},
+			StorageRef: apicommon.ObjectRef{Name: "s3-main"},
+		},
+	}
+
+	t.Run("unchanged storage resolving to the existing repo slot is not a change", func(t *testing.T) {
+		t.Parallel()
+
+		opBackup := &pgv2.PerconaPGBackup{Spec: pgv2.PerconaPGBackupSpec{PGCluster: "pg-prod", RepoName: &repo1}}
+
+		assert.Empty(t, immutableBackupSpecChangeMessage(newCtx(), opBackup, backup))
+	})
+
+	t.Run("storage resolving to a different repo slot is a change", func(t *testing.T) {
+		t.Parallel()
+
+		repo2 := "repo2"
+		opBackup := &pgv2.PerconaPGBackup{Spec: pgv2.PerconaPGBackupSpec{PGCluster: "pg-prod", RepoName: &repo2}}
+
+		assert.NotEmpty(t, immutableBackupSpecChangeMessage(newCtx(), opBackup, backup))
+	})
+
+	t.Run("instance name change is a change", func(t *testing.T) {
+		t.Parallel()
+
+		opBackup := &pgv2.PerconaPGBackup{Spec: pgv2.PerconaPGBackupSpec{PGCluster: "pg-other", RepoName: &repo1}}
+
+		assert.NotEmpty(t, immutableBackupSpecChangeMessage(newCtx(), opBackup, backup))
+	})
+}
+
