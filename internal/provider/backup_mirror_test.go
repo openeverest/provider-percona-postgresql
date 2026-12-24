@@ -1488,6 +1488,23 @@ func TestApplyBackupSettings(t *testing.T) {
 		assert.True(t, apierrors.IsNotFound(c.Get(&corev1.Secret{}, "pg-pgbackrest-repo2-creds")))
 	})
 
+	// Guards against https://github.com/openeverest/provider-percona-postgresql/issues/156:
+	// the operator's archive_command swallows "pgbackrest archive-push"
+	// failures when trackLatestRestorableTime is on (its own default),
+	// silently losing WAL segments. Keeping it off is what keeps
+	// archive_command's exit status meaningful.
+	t.Run("keeps trackLatestRestorableTime off to avoid the operator's archive_command bug", func(t *testing.T) {
+		t.Parallel()
+
+		c := newRepoTestContext(t, backupInstance("aws"), s3Storage("aws", awsParameters, nil)...)
+		cluster := &pgv2.PerconaPGCluster{}
+
+		require.NoError(t, applyBackupSettings(c, cluster))
+
+		require.NotNil(t, cluster.Spec.Backups.TrackLatestRestorableTime)
+		assert.False(t, *cluster.Spec.Backups.TrackLatestRestorableTime)
+	})
+
 	t.Run("disables backups while no repo can be rendered and keeps the slot", func(t *testing.T) {
 		t.Parallel()
 

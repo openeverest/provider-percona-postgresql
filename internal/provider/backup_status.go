@@ -132,11 +132,16 @@ func pitrWindow(backups []pgv2.PerconaPGBackup) *corev1alpha1.InstanceBackupStor
 
 	// The operator has not published an end for the WAL stream yet, so nothing
 	// is restorable by time even though a base exists.
+	//
+	// applyBackupSettings (backup_mirror.go) keeps trackLatestRestorableTime
+	// off, so status.latestRestorableTime never gets populated and this
+	// branch is permanent, not transient: see
+	// https://github.com/openeverest/provider-percona-postgresql/issues/156.
 	if latest == nil {
 		return &corev1alpha1.InstanceBackupStoragePITRStatus{
 			State:   corev1alpha1.PITRStateUnavailable,
 			Reason:  pitrReasonNoBackups,
-			Message: "Waiting for the operator to report a restorable time",
+			Message: "The operator does not report a restorable time on this storage",
 		}
 	}
 

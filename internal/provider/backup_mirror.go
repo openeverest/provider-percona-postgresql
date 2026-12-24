@@ -383,6 +383,22 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 	pgCluster.Spec.Backups.PGBackRest.Configuration = rendered.configuration
 	pgCluster.Spec.Backups.PGBackRest.Global = rendered.global
 
+	// Keep trackLatestRestorableTime off: when on (the operator's own
+	// default), the operator appends a "&& timestamp=$(...); if [ ! -z
+	// ${timestamp} ]; then ...; fi" tail to archive_command to record it. That
+	// tail's own exit status -- always 0, since a taken or not-taken "if"
+	// with no "else" both return 0 -- becomes archive_command's exit status,
+	// so PostgreSQL marks the WAL segment archived (and recycles it) even
+	// when the "pgbackrest archive-push" in front of "&&" failed, losing the
+	// segment from every repository with no error anywhere. See
+	// https://github.com/openeverest/provider-percona-postgresql/issues/156.
+	// This drops backup_status.go's only source for
+	// InstanceBackupStoragePITRStatus.LatestRestorableTime, so PITR windows
+	// report Unavailable until the operator fixes archive_command (K8SPG);
+	// revert this once a fixed operator version is in the catalog.
+	trackLatestRestorableTime := false
+	pgCluster.Spec.Backups.TrackLatestRestorableTime = &trackLatestRestorableTime
+
 	// Persist the stable slot map annotation.
 	saveRepoSlotMap(pgCluster, slotMap)
 
