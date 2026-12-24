@@ -31,7 +31,7 @@ spec:
         tail: 100
     - script:
         content: |
-          for kind in perconapgclusters.pgv2.percona.com instance; do
+          for kind in perconapgclusters.pgv2.percona.com instance monitoringbinding monitoringdestination; do
             kubectl -n "$NAMESPACE" get "$kind" -o name 2>/dev/null | while read obj; do
               kubectl -n "$NAMESPACE" patch "$obj" --type=merge -p '{"metadata":{"finalizers":[]}}' || true
             done
@@ -136,7 +136,7 @@ spec:
             content: kubectl -n $NAMESPACE delete monitoringdestination/pmm-it --wait=false
             check:
               ($error != null): true
-              (contains($stderr, 'in use by 1 database')): true
+              (contains($stderr, 'in use by 1 instance')): true
         - script:
             content: |
               set -e
@@ -179,3 +179,27 @@ spec:
             name: pg-bindings
             for:
               deletion: {}
+        # prometheus-it and victoriametrics-it are never deleted elsewhere in
+        # this test (unlike pmm-it, forced through in "delete-destination"):
+        # with the Instance gone they are unused, but still namespaced
+        # objects left behind for the namespace's own teardown to reap. Force
+        # them through here instead of leaving that to chance, the same way
+        # pmm-it was handled above.
+        - script:
+            content: |
+              for dest in prometheus-it victoriametrics-it; do
+                kubectl -n $NAMESPACE delete monitoringdestination/$dest --wait=false --ignore-not-found || true
+                kubectl -n $NAMESPACE patch monitoringdestination/$dest --type=merge -p '{"metadata":{"finalizers":null}}' || true
+              done
+        - error:
+            resource:
+              apiVersion: monitoring.openeverest.io/v1alpha1
+              kind: MonitoringDestination
+              metadata:
+                name: prometheus-it
+        - error:
+            resource:
+              apiVersion: monitoring.openeverest.io/v1alpha1
+              kind: MonitoringDestination
+              metadata:
+                name: victoriametrics-it
