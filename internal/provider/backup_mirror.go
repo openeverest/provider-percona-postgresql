@@ -288,24 +288,40 @@ func deriveBackupType(backupName, clusterName, repoName string) pg.PgBackupType 
 	return pg.PgBackupType(parts[0])
 }
 
-func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster) error {
+// applyBackupSettings renders the Instance's backup configuration onto
+// pgCluster. restoring must be the same value Sync computed with
+// isRestoreRunning: while true, the orphaned-credential cleanup below is
+// skipped, because ensureExternalBackupRepo may have added a repo (and its
+// Secret) straight to the live PerconaPGCluster for a running Restore from
+// an External Backup without that repo ever becoming part of
+// Instance.Spec.Backup.Storages, the only thing this function's cleanup
+// knows about. Sync itself skips applying pgCluster while restoring (see
+// provider.go), so the live repo survives; without this guard the cleanup
+// loop would still delete its Secret out from under the restore. Once the
+// restore ends, the next non-restoring Sync removes both the ad hoc repo
+// (by applying pgCluster, which never carries it) and its now-orphaned
+// Secret (by this cleanup) together.
+func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster, restoring bool) error {
 	if c.Instance().Spec.Backup == nil || !c.Instance().Spec.Backup.Enabled {
 		backupsEnabled := false
 		pgCluster.Spec.Backups.Enabled = &backupsEnabled
 		pgCluster.Spec.Backups.PGBackRest.Repos = nil
 		pgCluster.Spec.Backups.PGBackRest.Configuration = nil
 		pgCluster.Spec.Backups.PGBackRest.Global = nil
-		// Clean up all potential credential secrets.
-		for i := 0; i < maxPGBackRestRepos; i++ {
-			secretName := pgBackRestCredentialSecretName(c.Instance().Name, pgBackRestRepoName(i))
-			orphan := &corev1.Secret{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      secretName,
-					Namespace: c.Instance().Namespace,
-				},
-			}
-			if err := c.Delete(orphan); err != nil && !apierrors.IsNotFound(err) {
-				return fmt.Errorf("delete credential secret %q: %w", secretName, err)
+		// Clean up all potential credential secrets, unless a restore is
+		// running: see the restoring doc comment above.
+		if !restoring {
+			for i := 0; i < maxPGBackRestRepos; i++ {
+				secretName := pgBackRestCredentialSecretName(c.Instance().Name, pgBackRestRepoName(i))
+				orphan := &corev1.Secret{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      secretName,
+						Namespace: c.Instance().Namespace,
+					},
+				}
+				if err := c.Delete(orphan); err != nil && !apierrors.IsNotFound(err) {
+					return fmt.Errorf("delete credential secret %q: %w", secretName, err)
+				}
 			}
 		}
 		// Clear the slot map annotation since backups are disabled.
@@ -386,20 +402,23 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 	// Persist the stable slot map annotation.
 	saveRepoSlotMap(pgCluster, slotMap)
 
-	// Clean up credential secrets the configuration no longer mounts.
-	for i := 0; i < maxPGBackRestRepos; i++ {
-		secretName := pgBackRestCredentialSecretName(c.Instance().Name, pgBackRestRepoName(i))
-		if _, mounted := rendered.secretNames[secretName]; mounted {
-			continue
-		}
-		orphan := &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      secretName,
-				Namespace: c.Instance().Namespace,
-			},
-		}
-		if err := c.Delete(orphan); err != nil && !apierrors.IsNotFound(err) {
-			return fmt.Errorf("delete orphaned credential secret %q: %w", secretName, err)
+	// Clean up credential secrets the configuration no longer mounts,
+	// unless a restore is running: see the restoring doc comment above.
+	if !restoring {
+		for i := 0; i < maxPGBackRestRepos; i++ {
+			secretName := pgBackRestCredentialSecretName(c.Instance().Name, pgBackRestRepoName(i))
+			if _, mounted := rendered.secretNames[secretName]; mounted {
+				continue
+			}
+			orphan := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      secretName,
+					Namespace: c.Instance().Namespace,
+				},
+			}
+			if err := c.Delete(orphan); err != nil && !apierrors.IsNotFound(err) {
+				return fmt.Errorf("delete orphaned credential secret %q: %w", secretName, err)
+			}
 		}
 	}
 

@@ -1478,7 +1478,7 @@ func TestApplyBackupSettings(t *testing.T) {
 		c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), stale)...)
 		cluster := &pgv2.PerconaPGCluster{}
 
-		require.NoError(t, applyBackupSettings(c, cluster))
+		require.NoError(t, applyBackupSettings(c, cluster, false))
 
 		require.NotNil(t, cluster.Spec.Backups.Enabled)
 		assert.True(t, *cluster.Spec.Backups.Enabled)
@@ -1488,13 +1488,31 @@ func TestApplyBackupSettings(t *testing.T) {
 		assert.True(t, apierrors.IsNotFound(c.Get(&corev1.Secret{}, "pg-pgbackrest-repo2-creds")))
 	})
 
+	t.Run("keeps every credential secret while a restore is running", func(t *testing.T) {
+		t.Parallel()
+
+		// repo2-creds is not mounted by any configured storage -- e.g. it
+		// backs a repo ensureExternalBackupRepo added directly to the live
+		// PerconaPGCluster for a Restore from an External Backup. It must
+		// survive while that restore (or any other) is running, even though
+		// the "aws" storage's own repo1-creds is unaffected either way.
+		stale := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "pg-pgbackrest-repo2-creds", Namespace: repoTestNamespace}}
+		c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), stale)...)
+		cluster := &pgv2.PerconaPGCluster{}
+
+		require.NoError(t, applyBackupSettings(c, cluster, true))
+
+		require.NoError(t, c.Get(&corev1.Secret{}, "pg-pgbackrest-repo1-creds"))
+		require.NoError(t, c.Get(&corev1.Secret{}, "pg-pgbackrest-repo2-creds"))
+	})
+
 	t.Run("disables backups while no repo can be rendered and keeps the slot", func(t *testing.T) {
 		t.Parallel()
 
 		c := newRepoTestContext(t, backupInstance("fresh"))
 		cluster := &pgv2.PerconaPGCluster{}
 
-		require.NoError(t, applyBackupSettings(c, cluster))
+		require.NoError(t, applyBackupSettings(c, cluster, false))
 
 		require.NotNil(t, cluster.Spec.Backups.Enabled)
 		assert.False(t, *cluster.Spec.Backups.Enabled)
@@ -1516,7 +1534,7 @@ func TestApplyBackupSettings(t *testing.T) {
 		cluster := &pgv2.PerconaPGCluster{}
 		cluster.Spec.Backups.PGBackRest.Image = heldImage
 
-		require.NoError(t, applyBackupSettings(c, cluster))
+		require.NoError(t, applyBackupSettings(c, cluster, false))
 
 		assert.Equal(t, heldImage, cluster.Spec.Backups.PGBackRest.Image)
 	})
@@ -1535,7 +1553,7 @@ func TestApplyBackupSettings(t *testing.T) {
 		c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), live)...)
 		cluster := &pgv2.PerconaPGCluster{}
 
-		require.NoError(t, applyBackupSettings(c, cluster))
+		require.NoError(t, applyBackupSettings(c, cluster, false))
 
 		assert.Equal(t, oldImage, cluster.Spec.Backups.PGBackRest.Image, "kept the existing image until approved")
 		assert.True(t, c.MaintenanceRequested())
@@ -1546,7 +1564,7 @@ func TestApplyBackupSettings(t *testing.T) {
 			approvedC := newRepoTestContext(t, approvedIn, append(s3Storage("aws", awsParameters, nil), live)...)
 			approvedCluster := &pgv2.PerconaPGCluster{}
 
-			require.NoError(t, applyBackupSettings(approvedC, approvedCluster))
+			require.NoError(t, applyBackupSettings(approvedC, approvedCluster, false))
 
 			assert.Equal(t, newImage, approvedCluster.Spec.Backups.PGBackRest.Image)
 		})
