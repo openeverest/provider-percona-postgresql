@@ -566,6 +566,7 @@ spec:
                 cpu:
                   fieldParams:
                     defaultValue: 200m
+                    helperText: Leave empty for no limits.
                     label: CPU Limit
                     placeholder: e.g. 200m or 0.5
                   path: spec.components.proxy.resources.limits.cpu
@@ -577,6 +578,7 @@ spec:
                 memory:
                   fieldParams:
                     defaultValue: 128Mi
+                    helperText: Leave empty for no limits.
                     label: Memory Limit
                     placeholder: e.g. 128Mi
                   path: spec.components.proxy.resources.limits.memory
@@ -725,6 +727,7 @@ spec:
                 cpu:
                   fieldParams:
                     defaultValue: "1"
+                    helperText: Leave empty for no limits.
                     label: CPU Limit
                     placeholder: e.g. 1 or 500m
                   path: spec.components.engine.resources.limits.cpu
@@ -736,15 +739,18 @@ spec:
                 memory:
                   fieldParams:
                     defaultValue: 2Gi
+                    helperText: Leave empty for no limits.
                     label: Memory Limit
                     placeholder: e.g. 2Gi
                   path: spec.components.engine.resources.limits.memory
                   uiType: text
                   validation:
+                    celExpressions:
+                      - celExpr: '!(has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.requests.cpu) || has(spec.components.engine.resources.requests.memory)) || has(spec.components.engine.resources.limits.memory)'
+                        message: 'Set a memory limit too: a CPU limit or requests alone aren''t accepted'
                     regex:
                       message: 'Invalid memory value. Use a number followed by a unit: Ki, Mi, Gi, Ti, Pi, or Ei (e.g. 128Mi, 1Gi). A unit is required.'
                       pattern: ^[0-9]+(\.[0-9]+)?(Ki|Mi|Gi|Ti|Pi|Ei)$
-                    required: true
               groupType: line
               uiType: group
             resourcesRequests:

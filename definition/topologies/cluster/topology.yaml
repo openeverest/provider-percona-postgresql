@@ -8,8 +8,8 @@
 #   defaultValues below repeat them (spec 015, openeverest/specs#45).
 #   Capacity is never defaulted: absent resources means no requests or limits,
 #   and the engine storage size is required. The uiSchema pre-fills the
-#   sizing of the default ClusterInstancePreset in the chart's values.yaml.
-#   TestDefaultSourcesAgree checks both.
+#   sizing of the default ClusterInstancePreset in the chart's values.yaml,
+#   and requires no resources field. TestDefaultSourcesAgree checks both.
 #
 #   How each core-typed group treats {}, for the engine and the proxy:
 #   - resources: {} is the same as absent, no requests or limits;
@@ -82,6 +82,7 @@ ui:
                             fieldParams:
                                 label: CPU Limit
                                 placeholder: e.g. 1 or 500m
+                                helperText: Leave empty for no limits.
                                 defaultValue: "1"
                             path: spec.components.engine.resources.limits.cpu
                             uiType: text
@@ -93,13 +94,17 @@ ui:
                             fieldParams:
                                 label: Memory Limit
                                 placeholder: e.g. 2Gi
+                                helperText: Leave empty for no limits.
                                 defaultValue: 2Gi
                             path: spec.components.engine.resources.limits.memory
                             uiType: text
                             validation:
-                              # Validate requires a memory limit whenever
-                              # resources is set, and the form always sets it.
-                              required: true
+                              # Empty resources mean no limits, but Validate
+                              # requires a memory limit whenever any other
+                              # resources field is set.
+                              celExpressions:
+                                - celExpr: "!(has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.requests.cpu) || has(spec.components.engine.resources.requests.memory)) || has(spec.components.engine.resources.limits.memory)"
+                                  message: "Set a memory limit too: a CPU limit or requests alone aren't accepted"
                               regex:
                                 pattern: '^[0-9]+(\.[0-9]+)?(Ki|Mi|Gi|Ti|Pi|Ei)$'
                                 message: "Invalid memory value. Use a number followed by a unit: Ki, Mi, Gi, Ti, Pi, or Ei (e.g. 128Mi, 1Gi). A unit is required."
@@ -184,6 +189,7 @@ ui:
                   fieldParams:
                     label: CPU Limit
                     placeholder: e.g. 200m or 0.5
+                    helperText: Leave empty for no limits.
                     defaultValue: 200m
                   validation:
                     regex:
@@ -195,6 +201,7 @@ ui:
                   fieldParams:
                     label: Memory Limit
                     placeholder: e.g. 128Mi
+                    helperText: Leave empty for no limits.
                     defaultValue: 128Mi
                   validation:
                     regex:

@@ -98,6 +98,36 @@ func uiDefaults(node any, out map[string]string) {
 	}
 }
 
+// uiRequired collects every uiSchema field with a path that the form marks
+// required, in any mode.
+func uiRequired(node any, out map[string]bool) {
+	switch n := node.(type) {
+	case map[string]any:
+		if path, ok := n["path"].(string); ok {
+			if validation, ok := n["validation"].(map[string]any); ok {
+				rules := []any{validation}
+				if modes, ok := validation["modes"].(map[string]any); ok {
+					for _, mode := range modes {
+						rules = append(rules, mode)
+					}
+				}
+				for _, rule := range rules {
+					if r, ok := rule.(map[string]any); ok && r["required"] == true {
+						out[path] = true
+					}
+				}
+			}
+		}
+		for _, child := range n {
+			uiRequired(child, out)
+		}
+	case []any:
+		for _, child := range n {
+			uiRequired(child, out)
+		}
+	}
+}
+
 // assertSameDefaults compares two sets of defaults by path, and by quantity
 // so that "1" and "1000m" are equal.
 func assertSameDefaults(t *testing.T, source string, want, got map[string]string) {
@@ -124,7 +154,7 @@ func assertSameDefaults(t *testing.T, source string, want, got map[string]string
 // fallbacks and the defaults: blocks carry none, and the uiSchema pre-fills
 // exactly the default preset's sizing. Sizing is limits only: a request left
 // unset gets its limit, so a request pre-fill could only end up above a
-// lowered limit.
+// lowered limit. The uiSchema requires no resources field.
 func TestDefaultSourcesAgree(t *testing.T) {
 	t.Parallel()
 
@@ -190,5 +220,14 @@ func TestDefaultSourcesAgree(t *testing.T) {
 		for path := range source {
 			assert.NotContains(t, path, ".resources.requests.", "a request default: %s", path)
 		}
+	}
+
+	// Absent resources mean no limits, so the form requires none of their
+	// fields: a required one would keep it from editing such an Instance.
+	required := map[string]bool{}
+	uiRequired(topology.UI, required)
+	require.NotEmpty(t, required)
+	for path := range required {
+		assert.NotContains(t, path, ".resources.", "%s may be absent, so the form must not require it", path)
 	}
 }
