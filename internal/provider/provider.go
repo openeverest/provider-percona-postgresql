@@ -325,6 +325,18 @@ func (p *Provider) Sync(c *controller.Context) error {
 		return err
 	}
 
+	// Skip applying the cluster spec while a restore is actively running.
+	// The Percona restore controller and the upstream Crunchy operator need
+	// exclusive control over the cluster during the restore process (shutdown,
+	// data directory replacement, restart). Applying our desired spec during
+	// this window can conflict with their changes and cause the restore to
+	// appear successful without actually changing the data. applyBackupSettings
+	// also needs to know: see its restoring doc comment.
+	restoring, err := isRestoreRunning(c)
+	if err != nil {
+		return err
+	}
+
 	// applyBackupSettings may return a BackupConfigError when the backup
 	// configuration is incomplete (e.g. enabled=true but no storages). We
 	// capture this error and defer returning it until after the cluster has
@@ -333,7 +345,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	// by setting the BackupConfigured condition to False rather than failing
 	// the pass.
 	var backupConfigErr error
-	if err := applyBackupSettings(c, cluster); err != nil {
+	if err := applyBackupSettings(c, cluster, restoring); err != nil {
 		if controller.AsBackupConfigError(err) == nil {
 			return err
 		}
@@ -356,16 +368,6 @@ func (p *Provider) Sync(c *controller.Context) error {
 		// backups disabled which is safe.
 	}
 
-	// Skip applying the cluster spec while a restore is actively running.
-	// The Percona restore controller and the upstream Crunchy operator need
-	// exclusive control over the cluster during the restore process (shutdown,
-	// data directory replacement, restart). Applying our desired spec during
-	// this window can conflict with their changes and cause the restore to
-	// appear successful without actually changing the data.
-	restoring, err := isRestoreRunning(c)
-	if err != nil {
-		return err
-	}
 	if restoring {
 		l.Info("Restore is in progress, skipping cluster apply", "cluster", c.Name())
 		if _, err := c.ReconcileDataSource(); err != nil {
