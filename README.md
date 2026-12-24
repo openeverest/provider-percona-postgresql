@@ -180,6 +180,12 @@ kubectl get instance my-instance -o jsonpath='{.status.connectionSecretRef.name}
 
 Connection details are in the Secret named by `.status.connectionSecretRef.name`. It has the keys `host`, `port`, `username`, `password` and `uri`.
 
+The `postgres` user gets no per-user schema: the provider renders
+`spec.autoCreateUserSchema: false` on every cluster, so the operator leaves name
+resolution exactly as stock PostgreSQL does, `public` first in `search_path`. This
+also keeps an instance adopted from OpenEverest v1 behaving as it did before adoption
+([#152](https://github.com/openeverest/provider-percona-postgresql/issues/152)).
+
 ### Status
 
 The provider reports what it observes, and OpenEverest derives the `Instance` conditions from

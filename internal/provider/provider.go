@@ -13,7 +13,6 @@ import (
 	"github.com/openeverest/provider-percona-postgresql/definition/backupclasses"
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
-	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -310,20 +309,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if cluster.Spec.Proxy != nil && cluster.Spec.Proxy.PGBouncer != nil {
 		cluster.Spec.Proxy.PGBouncer.ExposeSuperusers = true
 	}
-	cluster.Spec.Users = []upstreamv1beta1.PostgresUserSpec{
-		{
-			Name: defaultUsername,
-			// need to specify it in oder to have secrets generated and pgbouncer-uri populated
-			Databases: []upstreamv1beta1.PostgresIdentifier{"postgres"},
-			// Carry forward an existing secretName so a cluster adopted from
-			// OpenEverest v1 (whose field manager previously owned it) keeps
-			// its Secret: once we stop rendering a field, its last value
-			// survives until something else clears it, and the operator
-			// would then regenerate credentials under its own default name.
-			// New clusters leave this empty and get the operator's default.
-			SecretName: upstreamv1beta1.PostgresIdentifier(existingUserSecretName),
-		},
-	}
+	applyUsers(cluster, existingUserSecretName)
 	if err := configureMetricsExporters(c, cluster); err != nil {
 		return err
 	}
