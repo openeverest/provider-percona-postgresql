@@ -55,7 +55,7 @@ func statusInstanceSpec(changes ...func(*corev1alpha1.InstanceSpec)) corev1alpha
 	spec := corev1alpha1.InstanceSpec{
 		ProviderRef: apicommon.ObjectRef{Name: common.ProviderName},
 		Components: map[string]corev1alpha1.ComponentSpec{
-			common.ComponentEngine: {Replicas: new(int32(3))},
+			common.ComponentEngine: {Replicas: new(int32(3)), Storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")}},
 			common.ComponentProxy:  {Replicas: new(int32(1))},
 		},
 	}
@@ -626,8 +626,7 @@ func TestStatus(t *testing.T) {
 			}},
 		},
 		{
-			// An Instance that left its size unset before the default went
-			// from 1Gi to 25Gi, on a storage class that cannot expand.
+			// A user who grew the size on a storage class that cannot expand.
 			name: "a resize refused names the size that keeps the volumes",
 			cluster: readyCluster(
 				func(cluster *pgv2.PerconaPGCluster) {
@@ -640,6 +639,22 @@ func TestStatus(t *testing.T) {
 			problems: []controller.Problem{{
 				Reason:  reasonStorageResizeRejected,
 				Message: "To keep the volumes as they are, set spec.components.engine.storage.size to 1Gi.",
+			}},
+		},
+		{
+			// Legacy path: an Instance stored before the size was required.
+			// Its volumes keep the size its cluster asks for.
+			name: "an Instance with no storage size",
+			spec: []func(*corev1alpha1.InstanceSpec){func(spec *corev1alpha1.InstanceSpec) {
+				spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{Replicas: new(int32(3))}
+			}},
+			cluster:   readyCluster(),
+			objs:      rolledOut(),
+			converged: true,
+			available: controller.Available,
+			problems: []controller.Problem{{
+				Reason:  reasonStorageSizeRequired,
+				Message: "set it to 10Gi to keep them as they are",
 			}},
 		},
 		{

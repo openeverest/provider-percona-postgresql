@@ -168,19 +168,21 @@ spec:
 
 Component names are defined by this provider — see [definition/provider.yaml](definition/provider.yaml).
 `proxy` is required in the `cluster` topology; use `replicas: 0` to run without pgBouncer.
-A field the Instance leaves unset gets its default: 2 PostgreSQL instances with 1 CPU,
-2Gi of memory and a 25Gi volume, and 2 pgBouncer pods with 200m CPU and 128Mi of memory.
-The defaults are limits; a request left unset follows its limit, and no request may exceed
-its limit.
-
-`resources` replaces the default limits as a whole, so setting only a CPU limit or only
-requests would drop the 2Gi memory limit. The engine's `resources` must therefore set
-`limits.memory`; a CPU limit is never required. Each group treats `{}` as follows:
+`components.engine.storage.size` is required: capacity has no default. The rest of the shape
+does: an Instance that leaves `replicas` unset runs 2 PostgreSQL instances and 2 pgBouncer pods.
+An Instance with no `resources` runs without requests or limits; `resources: {}` is the same.
+When the engine sets `resources`, it must set `limits.memory`; a CPU limit is never required.
+A request left unset follows its limit, and no request may exceed its limit.
 
 | Component | `resources` | `storage` | `schedulingPolicy` |
 |---|---|---|---|
-| `engine` | `{}` means no limits | `{}` gets the default size | `{}` means no policy |
-| `proxy` | `{}` means no limits | not used | `{}` means no policy |
+| `engine` | `{}` or absent: no requests or limits | `size` required | `{}` means no policy |
+| `proxy` | `{}` or absent: no requests or limits | not used | `{}` means no policy |
+
+For a sized database without choosing every value, start from the default preset the chart
+installs, `pg-small` (label `openeverest.io/default-preset: "true"`): v1's small size, with 2
+instances of 1 CPU / 2Gi and 25Gi, and 2 pgBouncer pods of 200m / 128Mi, as limits. The wizard
+pre-fills the same values. Change or turn off the presets with the chart's `presets` value.
 
 With no `schedulingPolicy`, the operator spreads PostgreSQL pods across nodes and zones
 only when it can (`ScheduleAnyway`), so a minimal Instance also runs on a single node.

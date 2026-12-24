@@ -2,17 +2,19 @@
 # This file defines both the structural topology and its UI rendering.
 #
 # config.components: Which components are used and their defaults.
-#   The defaults: blocks carry the values an Instance gets for what it leaves
-#   unset. provider-sdk does not compile them yet: today the Go fallbacks in
-#   internal/provider/spec.go apply them, and the uiSchema defaultValues below
-#   repeat them. Keep all three equal (spec 015, openeverest/specs#45);
-#   TestDefaultSourcesAgree checks it.
-#   Resource defaults are limits only: a request left unset follows its limit.
+#   The defaults: blocks carry the shape an Instance gets for what it leaves
+#   unset: replicas only. provider-sdk does not compile them yet: today the Go
+#   fallbacks in internal/provider/spec.go apply them, and the uiSchema
+#   defaultValues below repeat them (spec 015, openeverest/specs#45).
+#   Capacity is never defaulted: absent resources means no requests or limits,
+#   and the engine storage size is required. The uiSchema pre-fills the
+#   sizing of the default ClusterInstancePreset in the chart's values.yaml.
+#   TestDefaultSourcesAgree checks both.
 #
-#   How each core-typed group treats {} (all three are defaultable):
-#   | component | resources            | storage                 | schedulingPolicy   |
-#   | engine    | {} means no limits   | {} gets the default size | {} means no policy |
-#   | proxy     | {} means no limits   | not used                | {} means no policy |
+#   How each core-typed group treats {}, for the engine and the proxy:
+#   - resources: {} is the same as absent, no requests or limits;
+#   - storage (engine only): its size is required;
+#   - schedulingPolicy: {} means no policy, the same as absent today.
 # config.parametersSchema: Reference a Go type for custom topology parameters fields.
 # ui: Rendering hints for the frontend form.
 #
@@ -26,20 +28,10 @@ config:
             type: postgresql
             defaults:
                 replicas: 2
-                resources:
-                    limits:
-                        cpu: "1"
-                        memory: 2Gi
-                storage:
-                    size: 25Gi
         proxy:
             type: pgbouncer
             defaults:
                 replicas: 2
-                resources:
-                    limits:
-                        cpu: 200m
-                        memory: 128Mi
 ui:
     sections:
         databaseVersion:
@@ -106,7 +98,7 @@ ui:
                             uiType: text
                             validation:
                               # Validate requires a memory limit whenever
-                              # resources is set.
+                              # resources is set, and the form always sets it.
                               required: true
                               regex:
                                 pattern: '^[0-9]+(\.[0-9]+)?(Ki|Mi|Gi|Ti|Pi|Ei)$'

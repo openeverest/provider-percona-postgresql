@@ -57,6 +57,10 @@ const (
 	// reasonStorageResizeRejected: the API server refused the operator's
 	// resize of the volumes.
 	reasonStorageResizeRejected = "StorageResizeRejected"
+	// reasonStorageSizeRequired: the Instance sets no engine storage size,
+	// which only an Instance stored before the size was required can do. Its
+	// volumes keep their size until it sets one.
+	reasonStorageSizeRequired = "StorageSizeRequired"
 	// reasonRestoreFailed: the pgBackRest job that restores the data failed.
 	reasonRestoreFailed = "RestoreFailed"
 )
@@ -159,6 +163,7 @@ func observeStatus(c *controller.Context) (controller.Status, error) {
 	}
 
 	status := observe(o)
+	status = withStorageSizeRequired(c, status, cluster)
 	if !status.Converged {
 		pods, err := listUncached[corev1.Pod](c, "PodList",
 			client.MatchingLabels{labelCluster: cluster.Name, labelData: dataPostgres})
@@ -182,6 +187,19 @@ func observeStatus(c *controller.Context) (controller.Status, error) {
 	}
 	status.ConnectionDetails = details
 	return status, nil
+}
+
+// withStorageSizeRequired reports an Instance that sets no engine storage
+// size, naming the size its volumes keep. Legacy path, see
+// legacyEngineStorage.
+func withStorageSizeRequired(c *controller.Context, status controller.Status, cluster *pgv2.PerconaPGCluster) controller.Status {
+	if hasEngineStorageSize(c.Instance().Spec.Components[common.ComponentEngine]) {
+		return status
+	}
+	size := legacyStorageSize(cluster)
+	return status.WithProblem(reasonStorageSizeRequired, fmt.Sprintf(
+		"spec.components.%s.storage.size is required and has no default. The volumes keep their current size until it is set: set it to %s to keep them as they are.",
+		common.ComponentEngine, size.String()))
 }
 
 // uncachedCluster reads the PerconaPGCluster object from the API server

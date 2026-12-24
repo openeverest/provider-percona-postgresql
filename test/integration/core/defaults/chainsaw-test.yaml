@@ -5,12 +5,12 @@ metadata:
   name: core-defaults
 spec:
   description: |
-    A minimal Instance gets the GA values for every field it leaves unset
-    (spec 015, openeverest/specs#45): 2 PostgreSQL instances with 1 CPU and
-    2Gi of memory and a 25Gi volume, and 2 PgBouncer pods with 200m and
-    128Mi, requests equal to limits. The Instance sets no topology: cluster
-    is the only one. Then resources: {} clears the limits of both components,
-    and storage: {} keeps the default size.
+    Capacity has no server default (spec 015, openeverest/specs#45). An
+    Instance without an engine storage size is rejected, naming the path. A
+    minimal Instance that sets only the size gets the shape defaults, 2
+    PostgreSQL instances and 2 PgBouncer pods, with no requests or limits.
+    The chart ships the default ClusterInstancePreset with v1's small size,
+    which the wizard and the CLI pre-select.
     The Percona operator is scaled to 0: the test reads only the
     PerconaPGCluster the provider writes.
   catch:
@@ -30,6 +30,14 @@ spec:
         - assert:
             file: 00-assert.yaml
 
+    - name: reject-instance-without-storage-size
+      try:
+        - script:
+            content: kubectl apply --dry-run=server -n $NAMESPACE -f 05-instance-without-size.yaml
+            check:
+              ($error != null): true
+              (contains($stderr, 'spec.components[engine].storage.size')): true
+
     - name: create-minimal-instance
       try:
         - apply:
@@ -37,12 +45,10 @@ spec:
         - assert:
             file: 10-assert.yaml
 
-    - name: empty-groups
+    - name: default-preset
       try:
-        - apply:
-            file: 20-empty-groups.yaml
         - assert:
-            file: 20-assert.yaml
+            file: 20-assert-default-preset.yaml
 
     - name: delete-instance
       try:

@@ -4,29 +4,35 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
-	"k8s.io/apimachinery/pkg/api/resource"
 )
 
-// The values an Instance gets for what it leaves unset. They are the values
-// a v1 user got from the wizard's pre-selected "small" size, and the uiSchema
-// defaultValues and the defaults: blocks in definition/topologies carry the
-// same ones. Spec 015 freezes them from GA until the release that declares
-// them as defaults in the Provider: changing one resizes running databases.
+// The shape an Instance gets for what it leaves unset: how many PostgreSQL
+// instances and PgBouncer pods it runs. The defaults: blocks in
+// definition/topologies and the uiSchema defaultValues carry the same values,
+// and spec 015 freezes them.
+//
+// Capacity is never defaulted (spec 015, D-7): an Instance with no resources
+// runs without requests or limits, and the engine storage size is required.
+// The default ClusterInstancePreset in the chart carries v1's "small" sizing,
+// which the wizard pre-fills.
 const (
 	defaultEngineReplicas int32 = 2
-	defaultEngineCPU            = "1"
-	defaultEngineMemory         = "2Gi"
-	defaultEngineStorage        = "25Gi"
 	defaultProxyReplicas  int32 = 2
-	defaultProxyCPU             = "200m"
-	defaultProxyMemory          = "128Mi"
 )
+
+// legacyEngineStorage is the size releases before v2.0.0 gave an Instance
+// that set no engine storage size.
+//
+// Legacy path: only an Instance stored before Validate required the size
+// reaches Sync without one. It keeps the size its volumes were created with,
+// so an upgrade resizes nothing, and Status reports StorageSizeRequired. Remove
+// it once minUpgradableFrom passes the last pre-GA release.
+const legacyEngineStorage = "1Gi"
 
 // defaultSpec provides a minimal valid starting point for PerconaPGCluster.
 //
-// The engine and PgBouncer resources here are limits only: Sync sets each
-// request to its limit. An Instance that sets resources replaces them as a
-// whole, so resources: {} means no limits.
+// It sets no resources and no volume size: Sync takes them from the
+// Instance.
 //
 // CRVersion is left unset here: a new cluster leaves it unset so the
 // operator pins its own running version on the first reconcile (see
@@ -43,30 +49,12 @@ func defaultSpec() pgv2.PerconaPGClusterSpec {
 				Name: "instance1",
 				DataVolumeClaimSpec: corev1.PersistentVolumeClaimSpec{
 					AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
-					Resources: corev1.VolumeResourceRequirements{
-						Requests: corev1.ResourceList{
-							corev1.ResourceStorage: resource.MustParse(defaultEngineStorage),
-						},
-					},
-				},
-				Resources: corev1.ResourceRequirements{
-					Limits: corev1.ResourceList{
-						corev1.ResourceCPU:    resource.MustParse(defaultEngineCPU),
-						corev1.ResourceMemory: resource.MustParse(defaultEngineMemory),
-					},
 				},
 			},
 		},
 		PMM: nil,
 		Proxy: &pgv2.PGProxySpec{
-			PGBouncer: &pgv2.PGBouncerSpec{
-				Resources: corev1.ResourceRequirements{
-					Limits: corev1.ResourceList{
-						corev1.ResourceCPU:    resource.MustParse(defaultProxyCPU),
-						corev1.ResourceMemory: resource.MustParse(defaultProxyMemory),
-					},
-				},
-			},
+			PGBouncer: &pgv2.PGBouncerSpec{},
 		},
 		Backups: pgv2.Backups{
 			Enabled: &backupsEnabled,

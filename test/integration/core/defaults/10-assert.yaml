@@ -1,6 +1,5 @@
-# The GA values. They must not change until the Provider declares them as
-# defaults (spec 015): the Go fallbacks in internal/provider/spec.go, the
-# uiSchema defaultValues and the defaults: blocks in topology.yaml carry them.
+# The shape defaults, which spec 015 freezes, and no capacity default: no
+# requests or limits on either component.
 apiVersion: pgv2.percona.com/v2
 kind: PerconaPGCluster
 metadata:
@@ -9,24 +8,14 @@ spec:
   instances:
     - name: instance1
       replicas: 2
-      resources:
-        limits:
-          cpu: "1"
-          memory: 2Gi
-        requests:
-          cpu: "1"
-          memory: 2Gi
+      (resources.limits == null): true
+      (resources.requests == null): true
       dataVolumeClaimSpec:
         resources:
           requests:
-            storage: 25Gi
+            storage: 1Gi
   proxy:
     pgBouncer:
       replicas: 2
-      resources:
-        limits:
-          cpu: 200m
-          memory: 128Mi
-        requests:
-          cpu: 200m
-          memory: 128Mi
+      (resources.limits == null): true
+      (resources.requests == null): true

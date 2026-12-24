@@ -57,6 +57,7 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 		if engine.Replicas != nil && *engine.Replicas < 1 {
 			errs = append(errs, field.Invalid(enginePath.Child("replicas"), *engine.Replicas, "must be at least 1"))
 		}
+		errs = append(errs, validateEngineStorageSize(enginePath.Child("storage", "size"), in, engine)...)
 		errs = append(errs, validateResources(enginePath.Child("resources"), engine.Resources, true)...)
 		errs = append(errs, validateImage(spec, enginePath, common.ComponentEngine, engine, bundle, componentTypePostgreSQL)...)
 		if err := validateEngineConfiguration(engine); err != nil {
@@ -193,13 +194,35 @@ func validateBackupSchedules(instance *corev1alpha1.Instance) field.ErrorList {
 	return errs
 }
 
-// validateResources checks a component's resources. Absent resources get the
-// component's default limits, and resources: {} means no limits. A set group
-// replaces the default as a whole, so for PostgreSQL (requireMemoryLimit) it
-// must carry a memory limit: without one, a request-only edit would silently
-// drop the default 2Gi limit. A CPU limit is never required. No request may
-// exceed its limit, which Kubernetes would reject only when it creates the
-// pods.
+// validateEngineStorageSize requires the engine to set its volume size:
+// capacity is never defaulted (spec 015, D-7).
+//
+// Legacy path: an Instance stored before the size was required is not
+// rejected, so that an upgrade stalls nothing. That is an update of an
+// Instance that had no size, and the runtime's check of the stored Instance
+// at reconcile, which has a resourceVersion but no old object. Sync keeps its
+// volumes at their size, and Status reports StorageSizeRequired. Remove it
+// with legacyEngineStorage.
+func validateEngineStorageSize(path *field.Path, in controller.ValidationInput, engine corev1alpha1.ComponentSpec) field.ErrorList {
+	if hasEngineStorageSize(engine) {
+		return nil
+	}
+	if in.Old != nil {
+		if old, ok := in.Old.Spec.Components[common.ComponentEngine]; ok && !hasEngineStorageSize(old) {
+			return nil
+		}
+	} else if in.Instance.ResourceVersion != "" {
+		return nil
+	}
+	return field.ErrorList{field.Required(path,
+		"set the size of the PostgreSQL data volumes, for example 25Gi; it has no default")}
+}
+
+// validateResources checks a component's resources. Absent resources and
+// resources: {} both mean no requests or limits. A set group must carry a
+// memory limit for PostgreSQL (requireMemoryLimit); a CPU limit is never
+// required. No request may exceed its limit, which Kubernetes would reject
+// only when it creates the pods.
 func validateResources(path *field.Path, res *corev1.ResourceRequirements, requireMemoryLimit bool) field.ErrorList {
 	if res == nil || (len(res.Limits) == 0 && len(res.Requests) == 0) {
 		return nil
@@ -207,8 +230,8 @@ func validateResources(path *field.Path, res *corev1.ResourceRequirements, requi
 	var errs field.ErrorList
 	if _, ok := res.Limits[corev1.ResourceMemory]; requireMemoryLimit && !ok {
 		errs = append(errs, field.Required(path.Child("limits", string(corev1.ResourceMemory)),
-			"resources replaces the default limits as a whole, so it must set a memory limit; "+
-				"set resources: {} to run without limits"))
+			"a memory limit is required whenever resources is set; "+
+				"leave resources out to run without requests or limits"))
 	}
 	for _, name := range slices.Sorted(maps.Keys(res.Requests)) {
 		request := res.Requests[name]

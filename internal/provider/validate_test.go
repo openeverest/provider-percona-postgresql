@@ -19,6 +19,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
@@ -167,13 +168,25 @@ func TestValidate(t *testing.T) {
 			want: []string{"spec.components[proxy].resources.requests.memory"},
 		},
 		{
-			name: "minimal instance: components with no fields set",
+			name: "minimal instance: only the engine storage size",
 			mutate: func(in *corev1alpha1.Instance) {
 				in.Spec.Components = map[string]corev1alpha1.ComponentSpec{
-					common.ComponentEngine: {},
+					common.ComponentEngine: {Storage: &corev1alpha1.Storage{Size: resource.MustParse("1Gi")}},
 					common.ComponentProxy:  {},
 				}
 			},
+		},
+		{
+			name:   "engine without storage",
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil }),
+			want:   []string{"spec.components[engine].storage.size"},
+		},
+		{
+			name: "engine storage without a size",
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Storage = &corev1alpha1.Storage{StorageClass: new("fast")}
+			}),
+			want: []string{"spec.components[engine].storage.size"},
 		},
 		{
 			name:   "zero engine replicas",
@@ -301,6 +314,65 @@ func TestValidate(t *testing.T) {
 
 			res := v.Run(in, nil)
 
+			var got []string
+			for _, err := range res.Errors {
+				got = append(got, err.Field)
+			}
+			assert.Equal(t, tt.want, got, "errors: %v", res.Errors)
+		})
+	}
+}
+
+// TestValidateLegacyStorageSize pins the legacy path: an Instance stored
+// before the engine storage size was required is not rejected, neither when
+// the runtime checks it at reconcile nor on an update that still sets no
+// size. A new Instance, and an update that removes the size, are.
+func TestValidateLegacyStorageSize(t *testing.T) {
+	t.Parallel()
+	v := validationtest.New(t, New(), providerSpecPath)
+
+	sizeless := func(in *corev1alpha1.Instance) *corev1alpha1.Instance {
+		engine := in.Spec.Components[common.ComponentEngine]
+		engine.Storage = nil
+		in.Spec.Components[common.ComponentEngine] = engine
+		return in
+	}
+	stored := func(in *corev1alpha1.Instance) *corev1alpha1.Instance {
+		in.ResourceVersion = "42"
+		return in
+	}
+	sizePath := []string{"spec.components[engine].storage.size"}
+
+	tests := []struct {
+		name    string
+		in, old *corev1alpha1.Instance
+		want    []string
+	}{
+		{
+			name: "create without a size",
+			in:   sizeless(validationtest.Load(t, clusterFixture)),
+			want: sizePath,
+		},
+		{
+			name: "reconcile of a stored Instance without a size",
+			in:   stored(sizeless(validationtest.Load(t, clusterFixture))),
+		},
+		{
+			name: "update of an Instance that had no size",
+			in:   stored(sizeless(validationtest.Load(t, clusterFixture))),
+			old:  stored(sizeless(validationtest.Load(t, clusterFixture))),
+		},
+		{
+			name: "update that removes the size",
+			in:   stored(sizeless(validationtest.Load(t, clusterFixture))),
+			old:  stored(validationtest.Load(t, clusterFixture)),
+			want: sizePath,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			res := v.Run(tt.in, tt.old)
 			var got []string
 			for _, err := range res.Errors {
 				got = append(got, err.Field)

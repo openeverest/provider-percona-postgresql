@@ -17,6 +17,7 @@ package provider
 import (
 	"testing"
 
+	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -117,16 +118,13 @@ func TestComponentReplicas(t *testing.T) {
 }
 
 // TestApplyEngineSizing pins what the PostgreSQL instance set gets from the
-// engine component. resources is defaultable as a whole: absent gets the
-// default, {} means no limits. storage is defaulted per field: {} gets the
-// default size.
+// engine component. Capacity is never defaulted: absent resources and {} both
+// mean no requests or limits, and the volume size is the Instance's, or for a
+// pre-GA Instance that sets none, the legacy size Sync passes in.
 func TestApplyEngineSizing(t *testing.T) {
 	t.Parallel()
 
-	gaResources := corev1.ResourceRequirements{
-		Limits:   cpuMemory("1", "2Gi"),
-		Requests: cpuMemory("1", "2Gi"),
-	}
+	size10 := &corev1alpha1.Storage{Size: resource.MustParse("10Gi")}
 	tests := []struct {
 		name          string
 		engine        corev1alpha1.ComponentSpec
@@ -136,21 +134,22 @@ func TestApplyEngineSizing(t *testing.T) {
 		wantClass     *string
 	}{
 		{
-			name:          "nothing set gets the GA values",
-			wantReplicas:  2,
-			wantResources: gaResources,
-			wantStorage:   "25Gi",
-		},
-		{
-			name:          "resources {} means no limits",
-			engine:        corev1alpha1.ComponentSpec{Resources: &corev1.ResourceRequirements{}},
+			name:          "no resources means no requests or limits",
+			engine:        corev1alpha1.ComponentSpec{Storage: size10},
 			wantReplicas:  2,
 			wantResources: corev1.ResourceRequirements{},
-			wantStorage:   "25Gi",
+			wantStorage:   "10Gi",
 		},
 		{
-			name: "set resources replace the default as a whole",
-			engine: corev1alpha1.ComponentSpec{Resources: &corev1.ResourceRequirements{
+			name:          "resources {} is the same as absent",
+			engine:        corev1alpha1.ComponentSpec{Storage: size10, Resources: &corev1.ResourceRequirements{}},
+			wantReplicas:  2,
+			wantResources: corev1.ResourceRequirements{},
+			wantStorage:   "10Gi",
+		},
+		{
+			name: "a request left unset follows its limit",
+			engine: corev1alpha1.ComponentSpec{Storage: size10, Resources: &corev1.ResourceRequirements{
 				Limits: cpuMemory("", "4Gi"),
 			}},
 			wantReplicas: 2,
@@ -158,11 +157,11 @@ func TestApplyEngineSizing(t *testing.T) {
 				Limits:   cpuMemory("", "4Gi"),
 				Requests: cpuMemory("", "4Gi"),
 			},
-			wantStorage: "25Gi",
+			wantStorage: "10Gi",
 		},
 		{
 			name: "set requests are kept",
-			engine: corev1alpha1.ComponentSpec{Resources: &corev1.ResourceRequirements{
+			engine: corev1alpha1.ComponentSpec{Storage: size10, Resources: &corev1.ResourceRequirements{
 				Limits:   cpuMemory("2", "4Gi"),
 				Requests: cpuMemory("500m", ""),
 			}},
@@ -171,14 +170,7 @@ func TestApplyEngineSizing(t *testing.T) {
 				Limits:   cpuMemory("2", "4Gi"),
 				Requests: cpuMemory("500m", "4Gi"),
 			},
-			wantStorage: "25Gi",
-		},
-		{
-			name:          "storage {} gets the default size",
-			engine:        corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{}},
-			wantReplicas:  2,
-			wantResources: gaResources,
-			wantStorage:   "25Gi",
+			wantStorage: "10Gi",
 		},
 		{
 			name: "set storage is kept",
@@ -186,10 +178,21 @@ func TestApplyEngineSizing(t *testing.T) {
 				Replicas: new(int32(3)),
 				Storage:  &corev1alpha1.Storage{Size: resource.MustParse("10Gi"), StorageClass: new("fast")},
 			},
-			wantReplicas:  3,
-			wantResources: gaResources,
-			wantStorage:   "10Gi",
-			wantClass:     new("fast"),
+			wantReplicas: 3,
+			wantStorage:  "10Gi",
+			wantClass:    new("fast"),
+		},
+		{
+			name:         "legacy: no storage keeps the legacy size",
+			wantReplicas: 2,
+			wantStorage:  "7Gi",
+		},
+		{
+			name:         "legacy: storage {} keeps the legacy size",
+			engine:       corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{StorageClass: new("fast")}},
+			wantReplicas: 2,
+			wantStorage:  "7Gi",
+			wantClass:    new("fast"),
 		},
 	}
 	for _, tt := range tests {
@@ -201,7 +204,7 @@ func TestApplyEngineSizing(t *testing.T) {
 			spec := defaultSpec()
 			require.Len(t, spec.InstanceSets, 1)
 			set := &spec.InstanceSets[0]
-			applyEngineSizing(set, tt.engine, replicas)
+			applyEngineSizing(set, tt.engine, replicas, resource.MustParse("7Gi"))
 
 			require.NotNil(t, set.Replicas)
 			assert.Equal(t, tt.wantReplicas, *set.Replicas)
@@ -214,15 +217,43 @@ func TestApplyEngineSizing(t *testing.T) {
 	}
 }
 
+// TestLegacyStorageSize pins the legacy path: an Instance stored before the
+// size was required keeps the size its cluster already asks for, and a
+// cluster not created yet gets the pre-GA 1Gi. Nothing is resized.
+func TestLegacyStorageSize(t *testing.T) {
+	t.Parallel()
+
+	withSize := func(size string) *pgv2.PerconaPGCluster {
+		spec := defaultSpec()
+		spec.InstanceSets[0].DataVolumeClaimSpec.Resources.Requests = corev1.ResourceList{
+			corev1.ResourceStorage: resource.MustParse(size),
+		}
+		return &pgv2.PerconaPGCluster{Spec: spec}
+	}
+	for _, tt := range []struct {
+		name    string
+		cluster *pgv2.PerconaPGCluster
+		want    string
+	}{
+		{name: "no cluster yet", want: "1Gi"},
+		{name: "a cluster that asks for no size", cluster: &pgv2.PerconaPGCluster{Spec: defaultSpec()}, want: "1Gi"},
+		{name: "the size the cluster asks for", cluster: withSize("1Gi"), want: "1Gi"},
+		{name: "a size grown by hand on the cluster", cluster: withSize("40Gi"), want: "40Gi"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := legacyStorageSize(tt.cluster)
+			want := resource.MustParse(tt.want)
+			assert.Zero(t, want.Cmp(got), "want %s, got %s", tt.want, got.String())
+		})
+	}
+}
+
 // TestApplyProxySizing pins what PGBouncer gets from the proxy component.
-// resources is defaultable as a whole, as for the engine.
+// As for the engine, absent resources and {} both mean no requests or limits.
 func TestApplyProxySizing(t *testing.T) {
 	t.Parallel()
 
-	gaResources := corev1.ResourceRequirements{
-		Limits:   cpuMemory("200m", "128Mi"),
-		Requests: cpuMemory("200m", "128Mi"),
-	}
 	tests := []struct {
 		name          string
 		proxy         corev1alpha1.ComponentSpec
@@ -230,12 +261,12 @@ func TestApplyProxySizing(t *testing.T) {
 		wantResources corev1.ResourceRequirements
 	}{
 		{
-			name:          "nothing set gets the GA values",
+			name:          "nothing set: the default replicas, no requests or limits",
 			wantReplicas:  2,
-			wantResources: gaResources,
+			wantResources: corev1.ResourceRequirements{},
 		},
 		{
-			name:          "resources {} means no limits",
+			name:          "resources {} is the same as absent",
 			proxy:         corev1alpha1.ComponentSpec{Resources: &corev1.ResourceRequirements{}},
 			wantReplicas:  2,
 			wantResources: corev1.ResourceRequirements{},
