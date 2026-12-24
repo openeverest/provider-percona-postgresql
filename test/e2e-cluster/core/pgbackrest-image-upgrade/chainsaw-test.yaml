@@ -201,14 +201,20 @@ spec:
         - script:
             # Confirm approval drove a real pod roll (not just a field that
             # was never actually wired up): the engine pod's UID must differ
-            # from the one recorded before the bump was held.
-            timeout: 60s
+            # from the one recorded before the bump was held. The operator
+            # needs some time after the CR field converges to actually
+            # delete/recreate the pod, so poll instead of checking once.
+            timeout: 120s
             content: |
               set -e
               POD_UID_BEFORE="$(cat /tmp/pg-pgbackrest-pod-uid-${NAMESPACE})"
-              POD_UID_AFTER="$(kubectl get pods -n ${NAMESPACE} \
-                -l postgres-operator.crunchydata.com/cluster=pg-pgbackrest-upgrade,postgres-operator.crunchydata.com/data=postgres \
-                -o jsonpath='{.items[0].metadata.uid}')"
+              for i in $(seq 1 30); do
+                POD_UID_AFTER="$(kubectl get pods -n ${NAMESPACE} \
+                  -l postgres-operator.crunchydata.com/cluster=pg-pgbackrest-upgrade,postgres-operator.crunchydata.com/data=postgres \
+                  -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null || true)"
+                [ -n "${POD_UID_AFTER}" ] && [ "${POD_UID_AFTER}" != "${POD_UID_BEFORE}" ] && break
+                sleep 4
+              done
               echo "engine pod UID after approval: ${POD_UID_AFTER} (was ${POD_UID_BEFORE})"
               test "${POD_UID_AFTER}" != "${POD_UID_BEFORE}"
       catch:
