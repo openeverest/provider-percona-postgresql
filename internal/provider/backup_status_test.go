@@ -40,7 +40,7 @@ func mkOpBackup(name string, offset time.Duration, restorable bool) pgv2.Percona
 func TestPITRWindow_NoBackups(t *testing.T) {
 	t.Parallel()
 
-	got := pitrWindow(nil)
+	got := pitrWindow(nil, true)
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonNoBackups, got.Reason)
@@ -54,7 +54,7 @@ func TestPITRWindow_SpansAllBackups(t *testing.T) {
 		mkOpBackup("b1", 0, true),
 		mkOpBackup("b2", time.Hour, true),
 		mkOpBackup("b3", 2*time.Hour, true),
-	})
+	}, true)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
@@ -72,7 +72,7 @@ func TestPITRWindow_NewestBackupNotYetStamped(t *testing.T) {
 	got := pitrWindow([]pgv2.PerconaPGBackup{
 		mkOpBackup("b1", 0, true),
 		mkOpBackup("b2", time.Hour, false),
-	})
+	}, true)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
@@ -84,12 +84,56 @@ func TestPITRWindow_NoRestorableTimeYet(t *testing.T) {
 
 	got := pitrWindow([]pgv2.PerconaPGBackup{
 		mkOpBackup("b1", 0, false),
-	})
+	}, true)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonNoBackups, got.Reason)
 	assert.Nil(t, got.LatestRestorableTime)
+}
+
+// PITRestoreDateTime decodes a JSON null as the zero time, which is no end.
+func TestPITRWindow_ZeroRestorableTimeIsUnset(t *testing.T) {
+	t.Parallel()
+
+	b := mkOpBackup("b1", 0, false)
+	zero := metav1.NewTime(time.Time{})
+	b.Status.LatestRestorableTime = pgv2.PITRestoreDateTime{Time: &zero}
+
+	got := pitrWindow([]pgv2.PerconaPGBackup{b}, true)
+
+	require.NotNil(t, got)
+	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Nil(t, got.LatestRestorableTime)
+}
+
+// Without tracking nothing will ever publish an end, so the reason says why
+// rather than suggesting the window is merely late.
+func TestPITRWindow_NotTracked(t *testing.T) {
+	t.Parallel()
+
+	got := pitrWindow([]pgv2.PerconaPGBackup{
+		mkOpBackup("b1", 0, false),
+	}, false)
+
+	require.NotNil(t, got)
+	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, pitrReasonNotTracked, got.Reason)
+	assert.Contains(t, got.Message, minRestorableTimeOperatorVersion)
+	assert.Nil(t, got.LatestRestorableTime)
+}
+
+// A time published while tracking was on still bounds WAL the repo holds.
+func TestPITRWindow_KeepsTimeStampedBeforeTrackingWentOff(t *testing.T) {
+	t.Parallel()
+
+	got := pitrWindow([]pgv2.PerconaPGBackup{
+		mkOpBackup("b1", 0, true),
+	}, false)
+
+	require.NotNil(t, got)
+	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+	assert.Equal(t, pitrBase.Add(time.Hour), got.LatestRestorableTime.Time)
 }
 
 func TestCollectRepoBackups_FiltersAndSorts(t *testing.T) {

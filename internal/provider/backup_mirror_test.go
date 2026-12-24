@@ -14,6 +14,7 @@ import (
 	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -1250,6 +1251,7 @@ func newRepoTestContext(t *testing.T, in *corev1alpha1.Instance, objs ...client.
 	require.NoError(t, corev1alpha1.AddToScheme(s))
 	require.NoError(t, backupv1alpha1.AddToScheme(s))
 	require.NoError(t, pgv2.AddToScheme(s))
+	require.NoError(t, appsv1.AddToScheme(s))
 	class := &backupv1alpha1.BackupClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg", UID: repoTestClassUID, Generation: 1},
 		Spec: backupv1alpha1.BackupClassSpec{
@@ -1489,11 +1491,13 @@ func TestApplyBackupSettings(t *testing.T) {
 	})
 
 	// Guards against https://github.com/openeverest/provider-percona-postgresql/issues/156:
-	// the operator's archive_command swallows "pgbackrest archive-push"
-	// failures when trackLatestRestorableTime is on (its own default),
-	// silently losing WAL segments. Keeping it off is what keeps
-	// archive_command's exit status meaningful.
-	t.Run("keeps trackLatestRestorableTime off to avoid the operator's archive_command bug", func(t *testing.T) {
+	// operators up to 3.1.1 swallow "pgbackrest archive-push" failures in
+	// archive_command when trackLatestRestorableTime is on (their own
+	// default), silently losing WAL segments. No operator Deployment can be
+	// found here, so the version that would make tracking safe is unknown
+	// and it must stay off. TestApplyBackupSettings_RestorableTimeTracking
+	// covers the operator versions.
+	t.Run("keeps trackLatestRestorableTime off while the operator version is unknown", func(t *testing.T) {
 		t.Parallel()
 
 		c := newRepoTestContext(t, backupInstance("aws"), s3Storage("aws", awsParameters, nil)...)
