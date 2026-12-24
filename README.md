@@ -155,9 +155,10 @@ spec:
       type: postgresql
       replicas: 3
       resources:
+        limits:
+          memory: 4Gi
         requests:
           cpu: 500m
-          memory: 2G
       storage:
         size: 10Gi
     proxy:
@@ -169,8 +170,20 @@ Component names are defined by this provider — see [definition/provider.yaml](
 `proxy` is required in the `cluster` topology; use `replicas: 0` to run without pgBouncer.
 A field the Instance leaves unset gets its default: 2 PostgreSQL instances with 1 CPU,
 2Gi of memory and a 25Gi volume, and 2 pgBouncer pods with 200m CPU and 128Mi of memory.
-Requests default to limits. `resources: {}` means no limits, and `storage: {}` gets the
-default size.
+The defaults are limits; a request left unset follows its limit, and no request may exceed
+its limit.
+
+`resources` replaces the default limits as a whole, so setting only a CPU limit or only
+requests would drop the 2Gi memory limit. The engine's `resources` must therefore set
+`limits.memory`; a CPU limit is never required. Each group treats `{}` as follows:
+
+| Component | `resources` | `storage` | `schedulingPolicy` |
+|---|---|---|---|
+| `engine` | `{}` means no limits | `{}` gets the default size | `{}` means no policy |
+| `proxy` | `{}` means no limits | not used | `{}` means no policy |
+
+With no `schedulingPolicy`, the operator spreads PostgreSQL pods across nodes and zones
+only when it can (`ScheduleAnyway`), so a minimal Instance also runs on a single node.
 `spec.version` and `spec.topology` are optional; the provider defaults apply.
 More examples live in [examples/](examples/).
 

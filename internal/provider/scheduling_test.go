@@ -144,3 +144,32 @@ func TestApplyProxyScheduling(t *testing.T) {
 		assert.Equal(t, want, bouncer.TopologySpreadConstraints)
 	})
 }
+
+// TestMinimalInstancePlacement pins that schedulingPolicy is defaultable with
+// no default yet: absent and {} both leave placement to the operator. Its
+// only spread on instance pods is preferred (ScheduleAnyway), as v1's default
+// anti-affinity was, so a minimal Instance schedules on a single node.
+func TestMinimalInstancePlacement(t *testing.T) {
+	t.Parallel()
+
+	for name, policy := range map[string]*apicommon.SchedulingPolicy{
+		"absent": nil,
+		"{}":     {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			spec := defaultSpec()
+			assert.Nil(t, spec.InstanceSets[0].Affinity)
+			assert.Nil(t, instanceSpreadConstraints(policy, "my-pg", "instance1"))
+
+			bouncer := spec.Proxy.PGBouncer
+			applyProxyScheduling(bouncer, policy, map[string]string{"app": "pgbouncer"})
+			assert.Nil(t, bouncer.Affinity)
+			assert.Empty(t, bouncer.TopologySpreadConstraints)
+		})
+	}
+
+	for _, key := range operatorSpreadKeys {
+		assert.Equal(t, corev1.ScheduleAnyway, operatorSpread(key).WhenUnsatisfiable, key)
+	}
+}

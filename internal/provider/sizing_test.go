@@ -151,12 +151,12 @@ func TestApplyEngineSizing(t *testing.T) {
 		{
 			name: "set resources replace the default as a whole",
 			engine: corev1alpha1.ComponentSpec{Resources: &corev1.ResourceRequirements{
-				Limits: cpuMemory("2", ""),
+				Limits: cpuMemory("", "4Gi"),
 			}},
 			wantReplicas: 2,
 			wantResources: corev1.ResourceRequirements{
-				Limits:   cpuMemory("2", ""),
-				Requests: cpuMemory("2", ""),
+				Limits:   cpuMemory("", "4Gi"),
+				Requests: cpuMemory("", "4Gi"),
 			},
 			wantStorage: "25Gi",
 		},

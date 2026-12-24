@@ -626,6 +626,23 @@ func TestStatus(t *testing.T) {
 			}},
 		},
 		{
+			// An Instance that left its size unset before the default went
+			// from 1Gi to 25Gi, on a storage class that cannot expand.
+			name: "a resize refused names the size that keeps the volumes",
+			cluster: readyCluster(
+				func(cluster *pgv2.PerconaPGCluster) {
+					cluster.Spec.InstanceSets[0].DataVolumeClaimSpec.Resources.Requests[corev1.ResourceStorage] = resource.MustParse("25Gi")
+				},
+				clusterCondition(upstreamv1beta1.PersistentVolumeResizing, metav1.ConditionFalse, "Forbidden", "One or more volumes cannot be resized")),
+			objs:      append(rolledOut(), dataVolume("a1b2", "1Gi"), dataVolume("c3d4", "1Gi")),
+			message:   "Waiting for the volumes to be resized, which the operator cannot do",
+			available: controller.Available,
+			problems: []controller.Problem{{
+				Reason:  reasonStorageResizeRejected,
+				Message: "To keep the volumes as they are, set spec.components.engine.storage.size to 1Gi.",
+			}},
+		},
+		{
 			name:      "the operator still reports a refused resize that was reverted",
 			cluster:   readyCluster(clusterCondition(upstreamv1beta1.PersistentVolumeResizing, metav1.ConditionFalse, "Forbidden", "One or more volumes cannot be resized")),
 			objs:      append(rolledOut(), dataVolume("a1b2", "10Gi"), dataVolume("c3d4", "10Gi")),

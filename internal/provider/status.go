@@ -34,6 +34,7 @@ import (
 	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -323,7 +324,31 @@ func observeStorage(c *controller.Context, cluster *pgv2.PerconaPGCluster) (stor
 	if cond.Reason != "" {
 		message += " (" + cond.Reason + ")"
 	}
-	return storageState{rejected: message + ". Check that the storage class allows volume expansion and that the size does not shrink."}, nil
+	message += ". Check that the storage class allows volume expansion and that the size does not shrink."
+	if size, ok := provisionedDataSize(pvcs); ok {
+		message += fmt.Sprintf(" To keep the volumes as they are, set spec.components.%s.storage.size to %s.",
+			common.ComponentEngine, size.String())
+	}
+	return storageState{rejected: message}, nil
+}
+
+// provisionedDataSize returns the largest size a PostgreSQL data volume
+// requests now. The API server keeps that size when it refuses a resize, so
+// an Instance that asks for it again changes nothing, and one that asks for
+// less would shrink a volume.
+func provisionedDataSize(pvcs []corev1.PersistentVolumeClaim) (resource.Quantity, bool) {
+	var largest resource.Quantity
+	found := false
+	for i := range pvcs {
+		if pvcs[i].Labels[labelRole] != rolePGData {
+			continue
+		}
+		size, ok := pvcs[i].Spec.Resources.Requests[corev1.ResourceStorage]
+		if ok && (!found || size.Cmp(largest) > 0) {
+			largest, found = size, true
+		}
+	}
+	return largest, found
 }
 
 // dataVolumesDiffer reports whether a PostgreSQL data volume requests another

@@ -208,7 +208,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	proxy := c.Instance().Spec.Components[common.ComponentProxy]
 	proxyReplicas, ok := componentReplicas(c.Instance(), common.ComponentProxy)
 	if !ok {
-		return fmt.Errorf("instance spec has invalid %q component; this should be caught by Validate", common.ComponentProxy)
+		return fmt.Errorf("instance spec has no %q component; this should be caught by Validate", common.ComponentProxy)
 	}
 
 	proxyType := proxy.Type

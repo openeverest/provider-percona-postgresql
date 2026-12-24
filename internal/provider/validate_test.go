@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
@@ -120,6 +121,50 @@ func TestValidate(t *testing.T) {
 		{
 			name:   "proxy replicas unset",
 			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) { c.Replicas = nil }),
+		},
+		{
+			name:   "engine resources {} for no limits",
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Resources = &corev1.ResourceRequirements{} }),
+		},
+		{
+			name: "engine memory limit without a CPU limit",
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{Limits: cpuMemory("", "4Gi")}
+			}),
+		},
+		{
+			name: "engine requests without a memory limit",
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{Requests: cpuMemory("500m", "2Gi")}
+			}),
+			want: []string{"spec.components[engine].resources.limits.memory"},
+		},
+		{
+			name: "engine CPU limit without a memory limit",
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{Limits: cpuMemory("2", "")}
+			}),
+			want: []string{"spec.components[engine].resources.limits.memory"},
+		},
+		{
+			name: "engine requests above the limits",
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{Limits: cpuMemory("1", "2Gi"), Requests: cpuMemory("2", "4Gi")}
+			}),
+			want: []string{"spec.components[engine].resources.requests.cpu", "spec.components[engine].resources.requests.memory"},
+		},
+		{
+			name: "proxy requests without limits",
+			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{Requests: cpuMemory("100m", "64Mi")}
+			}),
+		},
+		{
+			name: "proxy request above its limit",
+			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{Limits: cpuMemory("200m", "64Mi"), Requests: cpuMemory("", "128Mi")}
+			}),
+			want: []string{"spec.components[proxy].resources.requests.memory"},
 		},
 		{
 			name: "minimal instance: components with no fields set",

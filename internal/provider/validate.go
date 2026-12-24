@@ -17,7 +17,10 @@ package provider
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -54,6 +57,7 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 		if engine.Replicas != nil && *engine.Replicas < 1 {
 			errs = append(errs, field.Invalid(enginePath.Child("replicas"), *engine.Replicas, "must be at least 1"))
 		}
+		errs = append(errs, validateResources(enginePath.Child("resources"), engine.Resources, true)...)
 		errs = append(errs, validateImage(spec, enginePath, common.ComponentEngine, engine, bundle, componentTypePostgreSQL)...)
 		if err := validateEngineConfiguration(engine); err != nil {
 			errs = append(errs, field.Invalid(
@@ -96,6 +100,7 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 		if proxy.Replicas != nil && *proxy.Replicas < 0 {
 			errs = append(errs, field.Invalid(proxyPath.Child("replicas"), *proxy.Replicas, "must not be negative"))
 		}
+		errs = append(errs, validateResources(proxyPath.Child("resources"), proxy.Resources, false)...)
 		errs = append(errs, validateImage(spec, proxyPath, common.ComponentProxy, proxy, bundle, componentTypePGBouncer)...)
 		if err := validateProxyConfiguration(proxy); err != nil {
 			errs = append(errs, field.Invalid(
@@ -183,6 +188,33 @@ func validateBackupSchedules(instance *corev1alpha1.Instance) field.ErrorList {
 					[]corev1alpha1.BackupScheduleRetentionType{corev1alpha1.BackupScheduleRetentionTypeCount},
 				))
 			}
+		}
+	}
+	return errs
+}
+
+// validateResources checks a component's resources. Absent resources get the
+// component's default limits, and resources: {} means no limits. A set group
+// replaces the default as a whole, so for PostgreSQL (requireMemoryLimit) it
+// must carry a memory limit: without one, a request-only edit would silently
+// drop the default 2Gi limit. A CPU limit is never required. No request may
+// exceed its limit, which Kubernetes would reject only when it creates the
+// pods.
+func validateResources(path *field.Path, res *corev1.ResourceRequirements, requireMemoryLimit bool) field.ErrorList {
+	if res == nil || (len(res.Limits) == 0 && len(res.Requests) == 0) {
+		return nil
+	}
+	var errs field.ErrorList
+	if _, ok := res.Limits[corev1.ResourceMemory]; requireMemoryLimit && !ok {
+		errs = append(errs, field.Required(path.Child("limits", string(corev1.ResourceMemory)),
+			"resources replaces the default limits as a whole, so it must set a memory limit; "+
+				"set resources: {} to run without limits"))
+	}
+	for _, name := range slices.Sorted(maps.Keys(res.Requests)) {
+		request := res.Requests[name]
+		if limit, ok := res.Limits[name]; ok && request.Cmp(limit) > 0 {
+			errs = append(errs, field.Invalid(path.Child("requests", string(name)), request.String(),
+				"must be less than or equal to the "+string(name)+" limit "+limit.String()))
 		}
 	}
 	return errs
