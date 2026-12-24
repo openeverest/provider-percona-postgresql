@@ -223,7 +223,7 @@ func validateEngineStorageSize(path *field.Path, in controller.ValidationInput, 
 		legacy = ok && !hasEngineStorageSize(old)
 	}
 	if legacy {
-		return nil, []string{path.String() + " is not set: the volumes keep the size they have (" + legacyEngineStorage +
+		return nil, []string{"StorageSizeRequired: " + path.String() + " is not set: the volumes keep the size they have (" + legacyEngineStorage +
 			" unless it was changed on the cluster). Write that size into the Instance: it has no default, and a new Instance must set it"}
 	}
 	return field.ErrorList{field.Required(path,
