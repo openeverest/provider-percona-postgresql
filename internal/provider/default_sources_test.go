@@ -123,7 +123,7 @@ func assertSameDefaults(t *testing.T, source string, want, got map[string]string
 // uiSchema and the default preset. Capacity has no server default: the Go
 // fallbacks and the defaults: blocks carry none, and the uiSchema pre-fills
 // exactly the default preset's sizing. Sizing is limits only: a request left
-// unset follows its limit, so a request pre-fill could only end up above a
+// unset gets its limit, so a request pre-fill could only end up above a
 // lowered limit.
 func TestDefaultSourcesAgree(t *testing.T) {
 	t.Parallel()

@@ -13,13 +13,12 @@ import (
 	"github.com/openeverest/provider-percona-postgresql/definition/backupclasses"
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
-	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -162,6 +161,13 @@ func (p *Provider) Sync(c *controller.Context) error {
 		bundleComponents = bundle.Components
 	}
 
+	existingLogCollectorImage := ""
+	live, err := getLiveCluster(c)
+	if err != nil {
+		return err
+	}
+	clusterExists := live.ResourceVersion != ""
+
 	// Get the engine component spec
 	engine := c.Instance().Spec.Components[common.ComponentEngine]
 	engineReplicas, ok := componentReplicas(c.Instance(), common.ComponentEngine)
@@ -171,17 +177,8 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if len(cluster.Spec.InstanceSets) == 0 {
 		cluster.Spec.InstanceSets = pgv2.PGInstanceSets{{Name: "instance1"}}
 	}
-	var existing *pgv2.PerconaPGCluster
-	found := &pgv2.PerconaPGCluster{}
-	switch getErr := c.Get(found, c.Name()); {
-	case getErr == nil:
-		existing = found
-	case !hasEngineStorageSize(engine) && !apierrors.IsNotFound(getErr):
-		// The legacy volume size comes from the existing cluster: guessing it
-		// could ask for a shrink.
-		return fmt.Errorf("get cluster %q: %w", c.Name(), getErr)
-	}
-	applyEngineSizing(&cluster.Spec.InstanceSets[0], engine, engineReplicas, legacyStorageSize(existing))
+	applyEngineSizing(&cluster.Spec.InstanceSets[0], engine, engineReplicas,
+		existingInstanceSetRequests(live), clusterExists, legacyStorageSize(live))
 	if engine.SchedulingPolicy != nil && engine.SchedulingPolicy.Affinity != nil {
 		cluster.Spec.InstanceSets[0].Affinity = engine.SchedulingPolicy.Affinity
 	}
@@ -194,23 +191,23 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if parsedMajor, ok := parseMajorVersion(engineVersion); ok {
 		cluster.Spec.PostgresVersion = parsedMajor
 	}
-	existingImage := ""
-	existingUserSecretName := ""
-	if existing != nil {
-		existingImage = existing.Spec.Image
-		existingUserSecretName = explicitPostgresUserSecretName(existing)
+	existingImage := live.Spec.Image
+	existingUserSecretName := explicitPostgresUserSecretName(live)
+	if live.Spec.LogCollector != nil {
+		existingLogCollectorImage = live.Spec.LogCollector.Image
 	}
+	existingPGBackRestImage := live.Spec.Backups.PGBackRest.Image
 	gisEnabled, err := engineGISEnabled(engine)
 	if err != nil {
 		return err
 	}
-	cluster.Spec.Image, err = resolveEngineImage(c, providerSpec, engine, engineVersion, existingImage)
+	cluster.Spec.Image, err = resolveEngineImage(c, live, providerSpec, engine, engineVersion, existingImage)
 	if err != nil {
 		return err
 	}
 	if cluster.Spec.Backups.PGBackRest.Image == "" {
 		if image := controller.GetDefaultImage(providerSpec, componentTypePGBackRest); image != "" {
-			cluster.Spec.Backups.PGBackRest.Image = image
+			cluster.Spec.Backups.PGBackRest.Image = gatedSidecarImage(c, engineRestartSeverity(live), "pgBackRest", existingPGBackRestImage, image)
 		} else {
 			return fmt.Errorf("cannot resolve default pgbackrest image from versions catalog")
 		}
@@ -229,7 +226,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if proxyType != controller.GetComponentType(providerSpec, common.ComponentProxy) {
 		return fmt.Errorf("instance spec has unsupported %q component type %q; only %q is supported", common.ComponentProxy, proxyType, controller.GetComponentType(providerSpec, common.ComponentProxy))
 	}
-	applyProxySizing(cluster.Spec.Proxy.PGBouncer, proxy, proxyReplicas)
+	applyProxySizing(cluster.Spec.Proxy.PGBouncer, proxy, proxyReplicas, existingPGBouncerRequests(live), clusterExists)
 	applyProxyScheduling(cluster.Spec.Proxy.PGBouncer, proxy.SchedulingPolicy, c.PodLabels(common.ComponentProxy))
 	if proxy.Image != "" {
 		cluster.Spec.Proxy.PGBouncer.Image = proxy.Image
@@ -274,7 +271,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := applyLogCollector(cluster, logCollector, controller.GetDefaultImage(providerSpec, componentTypeFluentBit)); err != nil {
+	if err := applyLogCollector(c, live, cluster, logCollector, existingLogCollectorImage, controller.GetDefaultImage(providerSpec, componentTypeFluentBit)); err != nil {
 		return err
 	}
 
@@ -297,20 +294,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if cluster.Spec.Proxy != nil && cluster.Spec.Proxy.PGBouncer != nil {
 		cluster.Spec.Proxy.PGBouncer.ExposeSuperusers = true
 	}
-	cluster.Spec.Users = []upstreamv1beta1.PostgresUserSpec{
-		{
-			Name: defaultUsername,
-			// need to specify it in oder to have secrets generated and pgbouncer-uri populated
-			Databases: []upstreamv1beta1.PostgresIdentifier{"postgres"},
-			// Carry forward an existing secretName so a cluster adopted from
-			// OpenEverest v1 (whose field manager previously owned it) keeps
-			// its Secret: once we stop rendering a field, its last value
-			// survives until something else clears it, and the operator
-			// would then regenerate credentials under its own default name.
-			// New clusters leave this empty and get the operator's default.
-			SecretName: upstreamv1beta1.PostgresIdentifier(existingUserSecretName),
-		},
-	}
+	applyUsers(cluster, existingUserSecretName)
 	if err := configureMetricsExporters(c, cluster); err != nil {
 		return err
 	}
@@ -324,6 +308,18 @@ func (p *Provider) Sync(c *controller.Context) error {
 		return err
 	}
 
+	// Skip applying the cluster spec while a restore is actively running.
+	// The Percona restore controller and the upstream Crunchy operator need
+	// exclusive control over the cluster during the restore process (shutdown,
+	// data directory replacement, restart). Applying our desired spec during
+	// this window can conflict with their changes and cause the restore to
+	// appear successful without actually changing the data. applyBackupSettings
+	// also needs to know: see its restoring doc comment.
+	restoring, err := isRestoreRunning(c)
+	if err != nil {
+		return err
+	}
+
 	// applyBackupSettings may return a BackupConfigError when the backup
 	// configuration is incomplete (e.g. enabled=true but no storages). We
 	// capture this error and defer returning it until after the cluster has
@@ -332,7 +328,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	// by setting the BackupConfigured condition to False rather than failing
 	// the pass.
 	var backupConfigErr error
-	if err := applyBackupSettings(c, cluster); err != nil {
+	if err := applyBackupSettings(c, cluster, restoring); err != nil {
 		if controller.AsBackupConfigError(err) == nil {
 			return err
 		}
@@ -355,16 +351,6 @@ func (p *Provider) Sync(c *controller.Context) error {
 		// backups disabled which is safe.
 	}
 
-	// Skip applying the cluster spec while a restore is actively running.
-	// The Percona restore controller and the upstream Crunchy operator need
-	// exclusive control over the cluster during the restore process (shutdown,
-	// data directory replacement, restart). Applying our desired spec during
-	// this window can conflict with their changes and cause the restore to
-	// appear successful without actually changing the data.
-	restoring, err := isRestoreRunning(c)
-	if err != nil {
-		return err
-	}
 	if restoring {
 		l.Info("Restore is in progress, skipping cluster apply", "cluster", c.Name())
 		if _, err := c.ReconcileDataSource(); err != nil {
@@ -435,16 +421,19 @@ func postgresUserSecretName(cluster *pgv2.PerconaPGCluster) string {
 // applyEngineSizing sets the replicas, resources and data volume of the
 // PostgreSQL instance set from the engine component.
 //
-// Absent resources and resources: {} both mean no requests or limits; a
-// request the Instance leaves unset follows its limit. legacySize is the
-// volume size of an Instance that sets none, which only a pre-GA Instance can
-// do (see legacyEngineStorage).
-func applyEngineSizing(set *pgv2.PGInstanceSetSpec, engine corev1alpha1.ComponentSpec, replicas int32, legacySize resource.Quantity) {
+// Absent resources and resources: {} both mean no requests or limits; the
+// requests for limits the Instance sets come from defaultRequestsToLimits.
+// legacySize is the volume size of an Instance that sets none, which only a
+// pre-GA Instance can do (see legacyEngineStorage).
+func applyEngineSizing(
+	set *pgv2.PGInstanceSetSpec, engine corev1alpha1.ComponentSpec, replicas int32,
+	existingRequests corev1.ResourceList, clusterExists bool, legacySize resource.Quantity,
+) {
 	set.Replicas = &replicas
 	if engine.Resources != nil {
 		set.Resources = *engine.Resources
 	}
-	defaultRequestsToLimits(&set.Resources)
+	defaultRequestsToLimits(&set.Resources, existingRequests, clusterExists)
 	size := legacySize
 	if hasEngineStorageSize(engine) {
 		size = engine.Storage.Size
@@ -462,8 +451,8 @@ func hasEngineStorageSize(engine corev1alpha1.ComponentSpec) bool {
 
 // legacyStorageSize is the volume size for an Instance that sets none: the
 // size the existing cluster already asks for, so nothing is resized, or the
-// pre-GA fallback for a cluster not created yet. Legacy path, see
-// legacyEngineStorage.
+// pre-GA fallback for a cluster not created yet (nil, or the empty object
+// getLiveCluster returns). Legacy path, see legacyEngineStorage.
 func legacyStorageSize(existing *pgv2.PerconaPGCluster) resource.Quantity {
 	if existing != nil {
 		for _, set := range existing.Spec.InstanceSets {
@@ -478,15 +467,32 @@ func legacyStorageSize(existing *pgv2.PerconaPGCluster) resource.Quantity {
 // applyProxySizing sets the PGBouncer replicas and resources from the proxy
 // component. As for the engine, absent resources and resources: {} both mean
 // no requests or limits.
-func applyProxySizing(bouncer *pgv2.PGBouncerSpec, proxy corev1alpha1.ComponentSpec, replicas int32) {
+func applyProxySizing(
+	bouncer *pgv2.PGBouncerSpec, proxy corev1alpha1.ComponentSpec, replicas int32,
+	existingRequests corev1.ResourceList, clusterExists bool,
+) {
 	bouncer.Replicas = &replicas
 	if proxy.Resources != nil {
 		bouncer.Resources = *proxy.Resources
 	}
-	defaultRequestsToLimits(&bouncer.Resources)
+	defaultRequestsToLimits(&bouncer.Resources, existingRequests, clusterExists)
 }
 
-func defaultRequestsToLimits(res *corev1.ResourceRequirements) {
+// defaultRequestsToLimits fills in a request for every limit that has none,
+// so pods get QoS-guaranteed scheduling by default without the owner having
+// to spell out requests identical to the limits they already set.
+//
+// existingRequests is what the live cluster already runs for this component
+// (nil before it exists, or for a resource name it never had a request
+// for). clusterExists distinguishes those two nil cases: for a cluster
+// being created, a defaulted request is new information, not a change, so
+// it applies directly. For a cluster that already exists, defaulting a
+// request it never had (e.g. one OpenEverest v1 created, which set limits
+// only) would silently edit its pod template and roll every pod for a
+// no-op resource change; existingRequests[name] is instead preserved as-is,
+// and a limit with no prior request of its own is left unset rather than
+// defaulted now.
+func defaultRequestsToLimits(res *corev1.ResourceRequirements, existingRequests corev1.ResourceList, clusterExists bool) {
 	if res == nil || len(res.Limits) == 0 {
 		return
 	}
@@ -494,11 +500,38 @@ func defaultRequestsToLimits(res *corev1.ResourceRequirements) {
 		if _, ok := res.Requests[name]; ok {
 			continue
 		}
+		value, hadRequest := existingRequests[name]
+		if !hadRequest {
+			if clusterExists {
+				continue
+			}
+			value = limit
+		}
 		if res.Requests == nil {
 			res.Requests = corev1.ResourceList{}
 		}
-		res.Requests[name] = limit
+		res.Requests[name] = value
 	}
+}
+
+// existingInstanceSetRequests returns the live cluster's existing resource
+// requests for its first (and only) instance set, nil when the cluster
+// doesn't exist yet.
+func existingInstanceSetRequests(live *pgv2.PerconaPGCluster) corev1.ResourceList {
+	if len(live.Spec.InstanceSets) == 0 {
+		return nil
+	}
+	return live.Spec.InstanceSets[0].Resources.Requests
+}
+
+// existingPGBouncerRequests returns the live cluster's existing PgBouncer
+// resource requests, nil when the cluster or PgBouncer isn't configured
+// yet.
+func existingPGBouncerRequests(live *pgv2.PerconaPGCluster) corev1.ResourceList {
+	if live.Spec.Proxy == nil || live.Spec.Proxy.PGBouncer == nil {
+		return nil
+	}
+	return live.Spec.Proxy.PGBouncer.Resources.Requests
 }
 
 func applyServiceExpose(cluster *pgv2.PerconaPGCluster, engine, proxy corev1alpha1.ComponentSpec) {

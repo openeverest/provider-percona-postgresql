@@ -12,9 +12,6 @@ RELEASE_FULLCOMMIT ?= $(shell git rev-parse HEAD)
 # tools. (i.e. podman)
 CONTAINER_TOOL ?= docker
 
-# OpenEverest branch the integration tests build the controller from.
-OPENEVEREST_BRANCH ?= main
-
 # Image URL to use all building/pushing image targets
 IMG ?= ghcr.io/openeverest/provider-percona-postgresql-dev:latest
 
@@ -218,13 +215,15 @@ test-integration-env-down: ## Tear down the local integration test environment.
 	$(MAKE) k3d-cluster-down
 
 .PHONY: openeverest-checkout
-openeverest-checkout: ## Ensure a local OpenEverest checkout exists for integration env bootstrap.
-	@if [ ! -d "$(OPENEVEREST_DIR)/.git" ]; then \
-		git clone --depth 1 --branch $(OPENEVEREST_BRANCH) https://github.com/openeverest/openeverest "$(OPENEVEREST_DIR)"; \
-	else \
-		git -C "$(OPENEVEREST_DIR)" fetch --depth 1 origin $(OPENEVEREST_BRANCH); \
-		git -C "$(OPENEVEREST_DIR)" checkout --force FETCH_HEAD; \
-	fi
+openeverest-checkout: ## Ensure a local OpenEverest checkout exists, pinned to the core commit go.mod requires.
+	@ref="$$(./hack/resolve-openeverest-ref.sh)"; \
+	echo "Using OpenEverest ref $$ref"; \
+	if [ ! -d "$(OPENEVEREST_DIR)/.git" ]; then \
+		git init -q "$(OPENEVEREST_DIR)"; \
+		git -C "$(OPENEVEREST_DIR)" remote add origin https://github.com/openeverest/openeverest; \
+	fi; \
+	git -C "$(OPENEVEREST_DIR)" fetch --depth 1 origin "$$ref"; \
+	git -C "$(OPENEVEREST_DIR)" checkout --force FETCH_HEAD
 
 .PHONY: test-e2e
 test-e2e: ## Run Playwright E2E tests against a running Everest UI (http://localhost:8080).

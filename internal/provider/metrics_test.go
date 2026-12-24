@@ -247,6 +247,69 @@ func TestConfigureMetricsExportersRendersBothExporters(t *testing.T) {
 	}
 }
 
+// liveClusterWithExporterImages returns the cluster as the operator runs it
+// with both exporters already on image.
+func liveClusterWithExporterImages(image string) *pgv2.PerconaPGCluster {
+	cluster := desiredCluster()
+	cluster.Spec.InstanceSets[0].Sidecars = []corev1.Container{{Name: postgresExporterContainerName, Image: image}}
+	cluster.Spec.Proxy.PGBouncer.Sidecars = []corev1.Container{{Name: pgbouncerExporterContainerName, Image: image}}
+	return cluster
+}
+
+// TestConfigureMetricsExportersGatesCatalogBumps covers a provider upgrade
+// bumping the exporter catalog defaults on an Instance that already runs
+// them: that must not roll the pods without approval (see
+// gatedSidecarImage), unlike TestConfigureMetricsExportersRendersBothExporters
+// which covers a cluster newly adding them.
+func TestConfigureMetricsExportersGatesCatalogBumps(t *testing.T) {
+	t.Parallel()
+
+	const oldImage = "quay.io/prometheuscommunity/postgres-exporter:v0.19.0"
+
+	t.Run("a catalog bump on running exporters is held without approval", func(t *testing.T) {
+		t.Parallel()
+		c := newMetricsTestContext(t, monitoredInstance("prometheus"), metricsClass("prometheus"), extensionBinding("prometheus"),
+			liveClusterWithExporterImages(oldImage))
+		cluster := desiredCluster()
+
+		require.NoError(t, configureMetricsExporters(c, cluster))
+
+		require.Len(t, cluster.Spec.InstanceSets[0].Sidecars, 1)
+		assert.Equal(t, oldImage, cluster.Spec.InstanceSets[0].Sidecars[0].Image, "kept the existing image until approved")
+		require.Len(t, cluster.Spec.Proxy.PGBouncer.Sidecars, 1)
+		assert.Equal(t, oldImage, cluster.Spec.Proxy.PGBouncer.Sidecars[0].Image, "kept the existing image until approved")
+		assert.True(t, c.MaintenanceRequested())
+		assert.Len(t, c.GetPendingMaintenance(), 2)
+	})
+
+	t.Run("applies once the postgres_exporter bump alone is approved", func(t *testing.T) {
+		t.Parallel()
+		in := monitoredInstance("prometheus")
+		in.Spec.Maintenance = &corev1alpha1.MaintenanceSpec{Approved: "postgres_exporter-image-" + testPostgresExporterImage}
+		c := newMetricsTestContext(t, in, metricsClass("prometheus"), extensionBinding("prometheus"),
+			liveClusterWithExporterImages(oldImage))
+		cluster := desiredCluster()
+
+		require.NoError(t, configureMetricsExporters(c, cluster))
+
+		assert.Equal(t, testPostgresExporterImage, cluster.Spec.InstanceSets[0].Sidecars[0].Image)
+		assert.Equal(t, oldImage, cluster.Spec.Proxy.PGBouncer.Sidecars[0].Image,
+			"pgbouncer_exporter's own token wasn't approved, so it stays held")
+	})
+
+	t.Run("a cluster newly adding the exporters applies directly", func(t *testing.T) {
+		t.Parallel()
+		c := newMetricsTestContext(t, monitoredInstance("prometheus"), metricsClass("prometheus"), extensionBinding("prometheus"))
+		cluster := desiredCluster()
+
+		require.NoError(t, configureMetricsExporters(c, cluster))
+
+		assert.Equal(t, testPostgresExporterImage, cluster.Spec.InstanceSets[0].Sidecars[0].Image)
+		assert.Equal(t, testPGBouncerExporterImage, cluster.Spec.Proxy.PGBouncer.Sidecars[0].Image)
+		assert.False(t, c.MaintenanceRequested(), "no existing image to restart, nothing to gate")
+	})
+}
+
 func TestConfigureMetricsExportersLeavesTheUIDToOpenShift(t *testing.T) {
 	t.Parallel()
 

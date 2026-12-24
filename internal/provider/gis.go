@@ -101,7 +101,11 @@ func validateEngineGIS(spec *corev1alpha1.ProviderSpec, engine corev1alpha1.Comp
 // approval as a rolling restart. A cluster that doesn't exist yet, or whose
 // image already matches what gis.enabled calls for, applies without asking:
 // there is nothing running to disrupt, or nothing to change.
-func resolveEngineImage(c *controller.Context, spec *corev1alpha1.ProviderSpec, engine corev1alpha1.ComponentSpec, engineVersion, existingImage string) (string, error) {
+//
+// live is the cluster as it is now, used only to classify the restart's
+// severity (see engineRestartSeverity): a single running engine replica
+// turns the switch into an outage rather than a blip.
+func resolveEngineImage(c *controller.Context, live *pgv2.PerconaPGCluster, spec *corev1alpha1.ProviderSpec, engine corev1alpha1.ComponentSpec, engineVersion, existingImage string) (string, error) {
 	if engine.Image != "" {
 		return engine.Image, nil
 	}
@@ -146,7 +150,7 @@ func resolveEngineImage(c *controller.Context, spec *corev1alpha1.ProviderSpec, 
 	}
 	if !c.RequestMaintenance(token,
 		fmt.Sprintf("switch the engine image to %s to %s PostGIS", desired, action),
-		controller.MaintenanceRollingRestart,
+		engineRestartSeverity(live),
 	) {
 		return existingImage, nil
 	}

@@ -78,6 +78,18 @@ func configureMetricsExporters(c *controller.Context, cluster *pgv2.PerconaPGClu
 		runAsUser = new(exporterUID)
 	}
 
+	// The images float with the provider's version catalog rather than an
+	// Instance field the owner controls, so a provider upgrade that bumps
+	// one must go through maintenance approval instead of rolling the pods
+	// on its own (see gatedSidecarImage). live is "" for every sidecar on a
+	// cluster that doesn't exist yet or doesn't run them yet, so a cluster
+	// newly adding the exporters applies directly: there is nothing running
+	// to disrupt.
+	live, err := getLiveCluster(c)
+	if err != nil {
+		return err
+	}
+
 	secretName := monitorSecretName(c.Name())
 
 	postgresPort := defaultPostgresPort
@@ -86,7 +98,9 @@ func configureMetricsExporters(c *controller.Context, cluster *pgv2.PerconaPGClu
 	}
 	for i := range cluster.Spec.InstanceSets {
 		set := &cluster.Spec.InstanceSets[i]
-		set.Sidecars = append(set.Sidecars, postgresExporterSidecar(postgresImage, secretName, postgresPort, runAsUser))
+		image := gatedSidecarImage(c, engineRestartSeverity(live), "postgres_exporter",
+			existingInstanceSetSidecarImage(live, set.Name, postgresExporterContainerName), postgresImage)
+		set.Sidecars = append(set.Sidecars, postgresExporterSidecar(image, secretName, postgresPort, runAsUser))
 	}
 
 	if cluster.Spec.Proxy == nil || cluster.Spec.Proxy.PGBouncer == nil {
@@ -97,6 +111,8 @@ func configureMetricsExporters(c *controller.Context, cluster *pgv2.PerconaPGClu
 	if bouncer.Port != nil {
 		bouncerPort = *bouncer.Port
 	}
+	pgbouncerImage = gatedSidecarImage(c, pgBouncerRestartSeverity(live), "pgbouncer_exporter",
+		existingPGBouncerSidecarImage(live, pgbouncerExporterContainerName), pgbouncerImage)
 	bouncer.Sidecars = append(bouncer.Sidecars, pgbouncerExporterSidecar(pgbouncerImage, secretName, bouncerPort, runAsUser))
 	if bouncer.Config.Global == nil {
 		bouncer.Config.Global = map[string]string{}
@@ -120,6 +136,28 @@ func metricsExportersRequired(c *controller.Context) (bool, error) {
 		return false, err
 	}
 	return req.Metrics.Else(hasPostgresExporter(live)), nil
+}
+
+// existingInstanceSetSidecarImage returns the image of the sidecar named
+// containerName on the live cluster's instance set named setName, "" when
+// the set or the sidecar doesn't exist yet.
+func existingInstanceSetSidecarImage(live *pgv2.PerconaPGCluster, setName, containerName string) string {
+	for _, set := range live.Spec.InstanceSets {
+		if set.Name == setName {
+			return existingContainerImage(set.Sidecars, containerName)
+		}
+	}
+	return ""
+}
+
+// existingPGBouncerSidecarImage returns the image of the sidecar named
+// containerName on the live cluster's PGBouncer Deployment, "" when PGBouncer
+// or the sidecar doesn't exist yet.
+func existingPGBouncerSidecarImage(live *pgv2.PerconaPGCluster, containerName string) string {
+	if live.Spec.Proxy == nil || live.Spec.Proxy.PGBouncer == nil {
+		return ""
+	}
+	return existingContainerImage(live.Spec.Proxy.PGBouncer.Sidecars, containerName)
 }
 
 // hasPostgresExporter reports whether the cluster runs postgres_exporter. Both

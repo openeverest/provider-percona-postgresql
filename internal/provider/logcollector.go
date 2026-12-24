@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -36,13 +37,22 @@ func logCollectorEnabled(engine corev1alpha1.ComponentSpec) (*bool, error) {
 // cluster's state, so upgrading the provider doesn't restart existing
 // instances. Without an image in the catalog, it's left out (off) unless
 // explicitly enabled, which Validate rejects.
-func applyLogCollector(cluster *pgv2.PerconaPGCluster, enabled *bool, image string) error {
+//
+// image is the provider's current catalog default; it floats across
+// provider releases, unlike spec.version. existingImage is what the live
+// cluster already runs ("" for a new cluster, or one that doesn't run the
+// log collector yet), so a provider upgrade that bumps the catalog's default
+// goes through maintenance approval instead of rolling the instance pods on
+// its own (see gatedSidecarImage). live is that same cluster, used only to
+// classify the restart's severity (see engineRestartSeverity).
+func applyLogCollector(c *controller.Context, live *pgv2.PerconaPGCluster, cluster *pgv2.PerconaPGCluster, enabled *bool, existingImage, image string) error {
 	if image == "" {
 		if enabled != nil && *enabled {
 			return fmt.Errorf("cannot resolve the %s image from the versions catalog", componentTypeFluentBit)
 		}
 		return nil
 	}
+	image = gatedSidecarImage(c, engineRestartSeverity(live), "log collector", existingImage, image)
 	cluster.Spec.LogCollector = &pgv2.LogCollectorSpec{
 		Enabled: enabled,
 		Image:   image,

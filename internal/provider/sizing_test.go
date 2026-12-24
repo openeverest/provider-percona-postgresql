@@ -148,7 +148,7 @@ func TestApplyEngineSizing(t *testing.T) {
 			wantStorage:   "10Gi",
 		},
 		{
-			name: "a request left unset follows its limit",
+			name: "on a new cluster, a request left unset is set to its limit",
 			engine: corev1alpha1.ComponentSpec{Storage: size10, Resources: &corev1.ResourceRequirements{
 				Limits: cpuMemory("", "4Gi"),
 			}},
@@ -204,7 +204,7 @@ func TestApplyEngineSizing(t *testing.T) {
 			spec := defaultSpec()
 			require.Len(t, spec.InstanceSets, 1)
 			set := &spec.InstanceSets[0]
-			applyEngineSizing(set, tt.engine, replicas, resource.MustParse("7Gi"))
+			applyEngineSizing(set, tt.engine, replicas, nil, false, resource.MustParse("7Gi"))
 
 			require.NotNil(t, set.Replicas)
 			assert.Equal(t, tt.wantReplicas, *set.Replicas)
@@ -293,7 +293,7 @@ func TestApplyProxySizing(t *testing.T) {
 			spec := defaultSpec()
 			require.NotNil(t, spec.Proxy)
 			require.NotNil(t, spec.Proxy.PGBouncer)
-			applyProxySizing(spec.Proxy.PGBouncer, tt.proxy, replicas)
+			applyProxySizing(spec.Proxy.PGBouncer, tt.proxy, replicas, nil, false)
 
 			require.NotNil(t, spec.Proxy.PGBouncer.Replicas)
 			assert.Equal(t, tt.wantReplicas, *spec.Proxy.PGBouncer.Replicas)

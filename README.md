@@ -172,7 +172,7 @@ Component names are defined by this provider — see [definition/provider.yaml](
 does: an Instance that leaves `replicas` unset runs 2 PostgreSQL instances and 2 pgBouncer pods.
 An Instance with no `resources` runs without requests or limits; `resources: {}` is the same.
 When the engine sets `resources`, it must set `limits.memory`; a CPU limit is never required.
-A request left unset follows its limit, and no request may exceed its limit.
+On a new cluster, a request left unset is set to its limit; no request may exceed its limit.
 
 | Component | `resources` | `storage` | `schedulingPolicy` |
 |---|---|---|---|
@@ -197,6 +197,12 @@ kubectl get instance my-instance -o jsonpath='{.status.connectionSecretRef.name}
 ```
 
 Connection details are in the Secret named by `.status.connectionSecretRef.name`. It has the keys `host`, `port`, `username`, `password` and `uri`.
+
+The `postgres` user gets no per-user schema: the provider renders
+`spec.autoCreateUserSchema: false` on every cluster, so the operator leaves name
+resolution exactly as stock PostgreSQL does, `public` first in `search_path`. This
+also keeps an instance adopted from OpenEverest v1 behaving as it did before adoption
+([#152](https://github.com/openeverest/provider-percona-postgresql/issues/152)).
 
 ### Status
 

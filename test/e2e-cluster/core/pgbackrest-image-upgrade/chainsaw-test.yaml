@@ -1,0 +1,240 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: core-pgbackrest-image-upgrade
+spec:
+  description: |
+    Regression test for #151: pgBackRest runs as a sidecar in every instance
+    pod, and its image floats with the provider's own version catalog
+    rather than an Instance field the owner controls. Simulate an adopted
+    cluster that already runs a pgBackRest image other than today's catalog
+    default (e.g. one created by an older provider release, or by
+    OpenEverest v1): the provider must hold that image - not silently
+    overwrite it, which would roll every PostgreSQL pod outside any
+    maintenance window - and instead surface a pending maintenance action.
+    Because the engine has a single replica here, that action must be
+    classified Downtime, not RollingRestart: there is no second replica to
+    fail over to while the pod restarts. Once approved, the image converges
+    to the catalog default and the cluster stays ready. Throughout, the
+    single engine pod's UID is tracked directly: unchanged while the bump is
+    held proves adoption really did not roll it (not just that the CR field
+    reads right), and it changing only after approval proves the gate isn't
+    simply never wiring the image up at all.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,perconapgclusters.pgv2.percona.com -o yaml
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-postgresql
+        tail: 100
+  steps:
+    - name: provider-operator-installed
+      try:
+        - assert:
+            file: 00-assert.yaml
+
+    - name: create-cluster
+      try:
+        - apply:
+            file: 10-create-cluster.yaml
+        - assert:
+            file: 10-assert.yaml
+
+    - name: cluster-ready
+      try:
+        - assert:
+            timeout: 15m
+            file: 20-assert.yaml
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,pvc,perconapgclusters.pgv2.percona.com,instance -o wide
+
+    - name: record-catalog-default-image
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              IMAGE="$(kubectl get perconapgclusters.pgv2.percona.com/pg-pgbackrest-upgrade -n ${NAMESPACE} \
+                -o jsonpath='{.spec.backups.pgbackrest.image}')"
+              echo "catalog default pgBackRest image: ${IMAGE}"
+              test -n "${IMAGE}"
+              echo "${IMAGE}" > "/tmp/pg-pgbackrest-default-image-${NAMESPACE}"
+
+              # A fixed, real, older pgBackRest release - never the catalog
+              # default - stands in for whatever image an adopted cluster
+              # (e.g. migrated from OpenEverest v1) already runs.
+              echo "percona/percona-pgbackrest:2.59.0-1" > "/tmp/pg-pgbackrest-adopted-image-${NAMESPACE}"
+              if [ "$(cat /tmp/pg-pgbackrest-adopted-image-${NAMESPACE})" = "${IMAGE}" ]; then
+                echo "catalog default already matches the adopted-image fixture; pick another fixture version" >&2
+                exit 1
+              fi
+
+    - name: record-engine-pod-uid
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              # The single engine pod, identified by the UID kubelet/the
+              # kubelet-apiserver assign it at creation: it only changes
+              # when the pod is actually deleted and recreated, which is
+              # what "rolls the pod" means at the k8s level - unlike the
+              # PerconaPGCluster spec field, which could read "held" while
+              # the operator still restarts the pod for an unrelated reason.
+              for i in $(seq 1 30); do
+                POD_UID="$(kubectl get pods -n ${NAMESPACE} \
+                  -l postgres-operator.crunchydata.com/cluster=pg-pgbackrest-upgrade,postgres-operator.crunchydata.com/data=postgres \
+                  -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null || true)"
+                [ -n "$POD_UID" ] && break
+                sleep 2
+              done
+              echo "engine pod UID before adoption: ${POD_UID}"
+              test -n "${POD_UID}"
+              echo "${POD_UID}" > "/tmp/pg-pgbackrest-pod-uid-${NAMESPACE}"
+
+    - name: simulate-adopted-cluster
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              ADOPTED_IMAGE="$(cat /tmp/pg-pgbackrest-adopted-image-${NAMESPACE})"
+              # The provider owns this field via server-side apply; patching
+              # it only sticks if the provider itself decides to hold it
+              # there instead of silently resetting it to the catalog
+              # default on the next Sync.
+              kubectl patch perconapgclusters.pgv2.percona.com/pg-pgbackrest-upgrade -n "${NAMESPACE}" --type=merge \
+                -p "{\"spec\":{\"backups\":{\"pgbackrest\":{\"image\":\"${ADOPTED_IMAGE}\"}}}}"
+
+    - name: adopted-image-is-held-for-approval
+      try:
+        - script:
+            timeout: 90s
+            content: |
+              set -e
+              ADOPTED_IMAGE="$(cat /tmp/pg-pgbackrest-adopted-image-${NAMESPACE})"
+
+              for i in $(seq 1 30); do
+                TOKEN="$(kubectl get instance/pg-pgbackrest-upgrade -n ${NAMESPACE} -o jsonpath='{.status.pendingMaintenance[0].approvalToken}')"
+                [ -n "$TOKEN" ] && break
+                sleep 2
+              done
+              echo "pending maintenance token: ${TOKEN}"
+              test -n "${TOKEN}"
+              # Make sure it's the pgBackRest image bump, not some other
+              # action, that is pending (see gatedSidecarImage's token
+              # format: "<component>-image-<desiredImage>").
+              case "${TOKEN}" in
+                pgBackRest-image-*) ;;
+                *) echo "unexpected pending maintenance token: ${TOKEN}" >&2; exit 1 ;;
+              esac
+              echo "${TOKEN}" > "/tmp/pg-pgbackrest-token-${NAMESPACE}"
+
+              SEVERITY="$(kubectl get instance/pg-pgbackrest-upgrade -n ${NAMESPACE} -o jsonpath='{.status.pendingMaintenance[0].severity}')"
+              echo "severity: ${SEVERITY}"
+              # A single engine replica has no failover target: the bump
+              # must be classified as an outage, not a brief blip.
+              test "${SEVERITY}" = "Downtime"
+
+              # Held: the CR must still carry the adopted image, not the
+              # catalog default. Poll for a few seconds to rule out the
+              # provider silently reverting it a moment later.
+              for i in $(seq 1 10); do
+                CURRENT_IMAGE="$(kubectl get perconapgclusters.pgv2.percona.com/pg-pgbackrest-upgrade -n ${NAMESPACE} \
+                  -o jsonpath='{.spec.backups.pgbackrest.image}')"
+                echo "pgBackRest image while held: ${CURRENT_IMAGE}"
+                test "${CURRENT_IMAGE}" = "${ADOPTED_IMAGE}"
+
+                # The held CR field is necessary but not sufficient: confirm
+                # the engine pod itself - where pgBackRest actually runs as
+                # a sidecar - was never deleted/recreated over this same
+                # window, which is what "rolls the pod" means at the k8s
+                # level.
+                POD_UID_BEFORE="$(cat /tmp/pg-pgbackrest-pod-uid-${NAMESPACE})"
+                POD_UID_NOW="$(kubectl get pods -n ${NAMESPACE} \
+                  -l postgres-operator.crunchydata.com/cluster=pg-pgbackrest-upgrade,postgres-operator.crunchydata.com/data=postgres \
+                  -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null || true)"
+                echo "engine pod UID while held: ${POD_UID_NOW} (was ${POD_UID_BEFORE})"
+                test "${POD_UID_NOW}" = "${POD_UID_BEFORE}"
+                sleep 2
+              done
+
+    - name: approve-the-bump
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              TOKEN="$(cat "/tmp/pg-pgbackrest-token-${NAMESPACE}")"
+              kubectl patch instance/pg-pgbackrest-upgrade -n "${NAMESPACE}" --type=merge \
+                -p "{\"spec\":{\"maintenance\":{\"approved\":\"${TOKEN}\"}}}"
+
+    - name: image-converges-to-catalog-default-once-approved
+      try:
+        - script:
+            timeout: 10m
+            content: |
+              set -e
+              DEFAULT_IMAGE="$(cat "/tmp/pg-pgbackrest-default-image-${NAMESPACE}")"
+              for i in $(seq 1 150); do
+                CURRENT_IMAGE="$(kubectl get perconapgclusters.pgv2.percona.com/pg-pgbackrest-upgrade -n ${NAMESPACE} \
+                  -o jsonpath='{.spec.backups.pgbackrest.image}' 2>/dev/null || true)"
+                [ "${CURRENT_IMAGE}" = "${DEFAULT_IMAGE}" ] && break
+                sleep 4
+              done
+              echo "pgBackRest image after approval: ${CURRENT_IMAGE}"
+              test "${CURRENT_IMAGE}" = "${DEFAULT_IMAGE}"
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              for i in $(seq 1 30); do
+                PENDING="$(kubectl get instance/pg-pgbackrest-upgrade -n ${NAMESPACE} -o jsonpath='{.status.pendingMaintenance}')"
+                [ -z "${PENDING}" ] && break
+                sleep 2
+              done
+              echo "pendingMaintenance after approval: ${PENDING:-<empty>}"
+              test -z "${PENDING}"
+        - script:
+            # Confirm approval drove a real pod roll (not just a field that
+            # was never actually wired up): the engine pod's UID must differ
+            # from the one recorded before the bump was held. The operator
+            # needs some time after the CR field converges to actually
+            # delete/recreate the pod, so poll instead of checking once.
+            timeout: 120s
+            content: |
+              set -e
+              POD_UID_BEFORE="$(cat /tmp/pg-pgbackrest-pod-uid-${NAMESPACE})"
+              for i in $(seq 1 30); do
+                POD_UID_AFTER="$(kubectl get pods -n ${NAMESPACE} \
+                  -l postgres-operator.crunchydata.com/cluster=pg-pgbackrest-upgrade,postgres-operator.crunchydata.com/data=postgres \
+                  -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null || true)"
+                [ -n "${POD_UID_AFTER}" ] && [ "${POD_UID_AFTER}" != "${POD_UID_BEFORE}" ] && break
+                sleep 4
+              done
+              echo "engine pod UID after approval: ${POD_UID_AFTER} (was ${POD_UID_BEFORE})"
+              test "${POD_UID_AFTER}" != "${POD_UID_BEFORE}"
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,perconapgclusters.pgv2.percona.com,instance -o wide
+
+    - name: cluster-ready-after-converge
+      try:
+        - assert:
+            timeout: 15m
+            file: 20-assert.yaml
+
+    - name: cleanup
+      try:
+        - script:
+            timeout: 180s
+            content: |
+              kubectl delete instance/pg-pgbackrest-upgrade -n $NAMESPACE --ignore-not-found --wait=true --timeout=150s || true
+              rm -f "/tmp/pg-pgbackrest-token-${NAMESPACE}" "/tmp/pg-pgbackrest-default-image-${NAMESPACE}" \
+                "/tmp/pg-pgbackrest-adopted-image-${NAMESPACE}" "/tmp/pg-pgbackrest-pod-uid-${NAMESPACE}" || true
+
+
