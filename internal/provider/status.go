@@ -598,15 +598,25 @@ func withUpgrade(status controller.Status, cluster *pgv2.PerconaPGCluster, pods 
 		fmt.Sprintf("Rolling out image %s (%d of %d PostgreSQL pods still run %s)", want, len(previous), total, previous[0]))
 }
 
-// componentReplicas returns how many pods the Instance asks for a component,
-// and false when it does not say. Validate requires both components to say,
-// so there is no default to apply.
+// componentReplicas returns how many pods the Instance asks for a component:
+// its replicas, or the component's default when it leaves them unset. It
+// returns false when the Instance has no such component, which Validate
+// rejects for both components.
 func componentReplicas(in *corev1alpha1.Instance, name string) (int32, bool) {
 	component, ok := in.Spec.Components[name]
-	if !ok || component.Replicas == nil {
+	if !ok {
 		return 0, false
 	}
-	return *component.Replicas, true
+	if component.Replicas != nil {
+		return *component.Replicas, true
+	}
+	switch name {
+	case common.ComponentEngine:
+		return defaultEngineReplicas, true
+	case common.ComponentProxy:
+		return defaultProxyReplicas, true
+	}
+	return 0, false
 }
 
 // withDesiredReplicas reports how many pods each component will have once the

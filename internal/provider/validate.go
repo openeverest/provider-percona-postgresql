@@ -50,10 +50,8 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 	if engine, ok := instance.Spec.Components[common.ComponentEngine]; !ok {
 		errs = append(errs, field.Required(enginePath, ""))
 	} else {
-		switch {
-		case engine.Replicas == nil:
-			errs = append(errs, field.Required(enginePath.Child("replicas"), ""))
-		case *engine.Replicas < 1:
+		// Unset replicas get defaultEngineReplicas.
+		if engine.Replicas != nil && *engine.Replicas < 1 {
 			errs = append(errs, field.Invalid(enginePath.Child("replicas"), *engine.Replicas, "must be at least 1"))
 		}
 		errs = append(errs, validateImage(spec, enginePath, common.ComponentEngine, engine, bundle, componentTypePostgreSQL)...)
@@ -94,10 +92,8 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 	if proxy, ok := instance.Spec.Components[common.ComponentProxy]; !ok {
 		errs = append(errs, field.Required(proxyPath, ""))
 	} else {
-		switch {
-		case proxy.Replicas == nil:
-			errs = append(errs, field.Required(proxyPath.Child("replicas"), ""))
-		case *proxy.Replicas < 0:
+		// Unset replicas get defaultProxyReplicas; 0 turns PGBouncer off.
+		if proxy.Replicas != nil && *proxy.Replicas < 0 {
 			errs = append(errs, field.Invalid(proxyPath.Child("replicas"), *proxy.Replicas, "must not be negative"))
 		}
 		errs = append(errs, validateImage(spec, proxyPath, common.ComponentProxy, proxy, bundle, componentTypePGBouncer)...)

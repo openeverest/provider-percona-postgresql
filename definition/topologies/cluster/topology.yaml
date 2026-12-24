@@ -2,6 +2,10 @@
 # This file defines both the structural topology and its UI rendering.
 #
 # config.components: Which components are used and their defaults.
+#   The defaults: blocks carry the values an Instance gets for what it leaves
+#   unset. provider-sdk does not compile them yet: today the Go fallbacks in
+#   internal/provider/spec.go apply them, and the uiSchema defaultValues below
+#   repeat them. Keep all three equal (spec 015, openeverest/specs#45).
 # config.parametersSchema: Reference a Go type for custom topology parameters fields.
 # ui: Rendering hints for the frontend form.
 #
@@ -13,10 +17,28 @@ config:
     components:
         engine:
             type: postgresql
-            replicas: 2
+            defaults:
+                replicas: 2
+                resources:
+                    limits:
+                        cpu: "1"
+                        memory: 2Gi
+                    requests:
+                        cpu: "1"
+                        memory: 2Gi
+                storage:
+                    size: 25Gi
         proxy:
             type: pgbouncer
-            replicas: 2
+            defaults:
+                replicas: 2
+                resources:
+                    limits:
+                        cpu: 200m
+                        memory: 128Mi
+                    requests:
+                        cpu: 200m
+                        memory: 128Mi
 ui:
     sections:
         databaseVersion:
@@ -67,6 +89,7 @@ ui:
                             fieldParams:
                                 label: CPU Limit
                                 placeholder: 600m
+                                defaultValue: "1"
                             path: spec.components.engine.resources.limits.cpu
                             uiType: text
                             validation:
@@ -77,6 +100,7 @@ ui:
                             fieldParams:
                                 label: Memory Limit
                                 placeholder: 1Gi
+                                defaultValue: 2Gi
                             path: spec.components.engine.resources.limits.memory
                             uiType: text
                             validation:

@@ -116,7 +116,19 @@ func TestValidate(t *testing.T) {
 		{
 			name:   "engine replicas unset",
 			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Replicas = nil }),
-			want:   []string{"spec.components[engine].replicas"},
+		},
+		{
+			name:   "proxy replicas unset",
+			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) { c.Replicas = nil }),
+		},
+		{
+			name: "minimal instance: components with no fields set",
+			mutate: func(in *corev1alpha1.Instance) {
+				in.Spec.Components = map[string]corev1alpha1.ComponentSpec{
+					common.ComponentEngine: {},
+					common.ComponentProxy:  {},
+				}
+			},
 		},
 		{
 			name:   "zero engine replicas",

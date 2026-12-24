@@ -166,8 +166,11 @@ spec:
 ```
 
 Component names are defined by this provider — see [definition/provider.yaml](definition/provider.yaml).
-`proxy` is required in the `cluster` topology and its `replicas` must be set explicitly; use
-`replicas: 0` to run without pgBouncer.
+`proxy` is required in the `cluster` topology; use `replicas: 0` to run without pgBouncer.
+A field the Instance leaves unset gets its default: 2 PostgreSQL instances with 1 CPU,
+2Gi of memory and a 25Gi volume, and 2 pgBouncer pods with 200m CPU and 128Mi of memory.
+Requests default to limits. `resources: {}` means no limits, and `storage: {}` gets the
+default size.
 `spec.version` and `spec.topology` are optional; the provider defaults apply.
 More examples live in [examples/](examples/).
 

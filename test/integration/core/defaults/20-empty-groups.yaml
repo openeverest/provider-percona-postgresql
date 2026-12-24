@@ -1,0 +1,15 @@
+# resources is defaultable as a whole: {} means no limits. storage is
+# defaulted per field: {} gets the default size.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-pg-defaults
+spec:
+  providerRef:
+    name: provider-percona-postgresql
+  components:
+    engine:
+      resources: {}
+      storage: {}
+    proxy:
+      resources: {}

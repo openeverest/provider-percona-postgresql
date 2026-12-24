@@ -983,6 +983,18 @@ func TestStatusDesiredReplicas(t *testing.T) {
 			},
 		},
 		{
+			name: "replicas left unset get the defaults",
+			spec: []func(*corev1alpha1.InstanceSpec){func(spec *corev1alpha1.InstanceSpec) {
+				spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{}
+				spec.Components[common.ComponentProxy] = corev1alpha1.ComponentSpec{}
+			}},
+			cluster: readyCluster(),
+			want: []controller.ComponentReplicas{
+				{Component: common.ComponentEngine, Desired: 2},
+				{Component: common.ComponentProxy, Desired: 2},
+			},
+		},
+		{
 			name: "stopped on the PerconaPGCluster object",
 			cluster: readyCluster(clusterState(pgv2.AppStatePaused), func(cluster *pgv2.PerconaPGCluster) {
 				cluster.Spec.Pause = new(true)

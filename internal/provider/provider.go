@@ -165,27 +165,12 @@ func (p *Provider) Sync(c *controller.Context) error {
 	engine := c.Instance().Spec.Components[common.ComponentEngine]
 	engineReplicas, ok := componentReplicas(c.Instance(), common.ComponentEngine)
 	if !ok {
-		return fmt.Errorf("instance spec missing %q component replicas", common.ComponentEngine)
+		return fmt.Errorf("instance spec has no %q component; this should be caught by Validate", common.ComponentEngine)
 	}
 	if len(cluster.Spec.InstanceSets) == 0 {
 		cluster.Spec.InstanceSets = pgv2.PGInstanceSets{{Name: "instance1"}}
 	}
-	cluster.Spec.InstanceSets[0].Replicas = &engineReplicas
-	if engine.Resources != nil {
-		cluster.Spec.InstanceSets[0].Resources = *engine.Resources
-	}
-	defaultRequestsToLimits(&cluster.Spec.InstanceSets[0].Resources)
-	if engine.Storage != nil {
-		if cluster.Spec.InstanceSets[0].DataVolumeClaimSpec.Resources.Requests == nil {
-			cluster.Spec.InstanceSets[0].DataVolumeClaimSpec.Resources.Requests = corev1.ResourceList{}
-		}
-		if !engine.Storage.Size.IsZero() {
-			cluster.Spec.InstanceSets[0].DataVolumeClaimSpec.Resources.Requests[corev1.ResourceStorage] = engine.Storage.Size
-		}
-		if engine.Storage.StorageClass != nil && *engine.Storage.StorageClass != "" {
-			cluster.Spec.InstanceSets[0].DataVolumeClaimSpec.StorageClassName = engine.Storage.StorageClass
-		}
-	}
+	applyEngineSizing(&cluster.Spec.InstanceSets[0], engine, engineReplicas)
 	if engine.SchedulingPolicy != nil && engine.SchedulingPolicy.Affinity != nil {
 		cluster.Spec.InstanceSets[0].Affinity = engine.SchedulingPolicy.Affinity
 	}
@@ -233,11 +218,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if proxyType != controller.GetComponentType(providerSpec, common.ComponentProxy) {
 		return fmt.Errorf("instance spec has unsupported %q component type %q; only %q is supported", common.ComponentProxy, proxyType, controller.GetComponentType(providerSpec, common.ComponentProxy))
 	}
-	cluster.Spec.Proxy.PGBouncer.Replicas = &proxyReplicas
-	if proxy.Resources != nil {
-		cluster.Spec.Proxy.PGBouncer.Resources = *proxy.Resources
-	}
-	defaultRequestsToLimits(&cluster.Spec.Proxy.PGBouncer.Resources)
+	applyProxySizing(cluster.Spec.Proxy.PGBouncer, proxy, proxyReplicas)
 	applyProxyScheduling(cluster.Spec.Proxy.PGBouncer, proxy.SchedulingPolicy, c.PodLabels(common.ComponentProxy))
 	if proxy.Image != "" {
 		cluster.Spec.Proxy.PGBouncer.Image = proxy.Image
@@ -438,6 +419,43 @@ func postgresUserSecretName(cluster *pgv2.PerconaPGCluster) string {
 		return name
 	}
 	return cluster.Name + "-pguser-" + defaultUsername
+}
+
+// applyEngineSizing sets the replicas, resources and data volume of the
+// PostgreSQL instance set from the engine component, over the defaults
+// defaultSpec put there.
+//
+// resources is one group: when the engine sets it, it replaces the default
+// as a whole, so resources: {} means no limits. storage is per field: an
+// unset size keeps the default, so storage: {} gets the default size.
+func applyEngineSizing(set *pgv2.PGInstanceSetSpec, engine corev1alpha1.ComponentSpec, replicas int32) {
+	set.Replicas = &replicas
+	if engine.Resources != nil {
+		set.Resources = *engine.Resources
+	}
+	defaultRequestsToLimits(&set.Resources)
+	if engine.Storage != nil {
+		if set.DataVolumeClaimSpec.Resources.Requests == nil {
+			set.DataVolumeClaimSpec.Resources.Requests = corev1.ResourceList{}
+		}
+		if !engine.Storage.Size.IsZero() {
+			set.DataVolumeClaimSpec.Resources.Requests[corev1.ResourceStorage] = engine.Storage.Size
+		}
+		if engine.Storage.StorageClass != nil && *engine.Storage.StorageClass != "" {
+			set.DataVolumeClaimSpec.StorageClassName = engine.Storage.StorageClass
+		}
+	}
+}
+
+// applyProxySizing sets the PGBouncer replicas and resources from the proxy
+// component, over the defaults defaultSpec put there. As for the engine,
+// resources: {} means no limits.
+func applyProxySizing(bouncer *pgv2.PGBouncerSpec, proxy corev1alpha1.ComponentSpec, replicas int32) {
+	bouncer.Replicas = &replicas
+	if proxy.Resources != nil {
+		bouncer.Resources = *proxy.Resources
+	}
+	defaultRequestsToLimits(&bouncer.Resources)
 }
 
 func defaultRequestsToLimits(res *corev1.ResourceRequirements) {
