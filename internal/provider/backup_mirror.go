@@ -377,7 +377,14 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 		}
 	}
 
-	slotMap := reconcileRepoSlotMap(loadRepoSlotMap(live), c.Instance().Spec.Backup.Storages)
+	// The slots of unfinished migrations stay reserved. Finished ones are
+	// dropped first, or a new storage could wait for their slot forever.
+	existingSlots := loadRepoSlotMap(live)
+	pending, err := pendingRepoSlotMigrations(c, live, reconcileRepoSlotMap(existingSlots, c.Instance().Spec.Backup.Storages))
+	if err != nil {
+		return err
+	}
+	slotMap := reconcileRepoSlotMap(existingSlots, c.Instance().Spec.Backup.Storages, pending...)
 
 	storages, err := c.BackupStorages()
 	if err != nil {
@@ -461,6 +468,22 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 	return nil
 }
 
+// keepBackupSettings renders onto pgCluster the backup configuration the live
+// cluster has, for when applyBackupSettings can't render the Instance's.
+func keepBackupSettings(pgCluster, live *pgv2.PerconaPGCluster) {
+	pgCluster.Spec.Backups = live.Spec.Backups
+	// The operator's backup/restore triggers must stay operator-owned.
+	pgCluster.Spec.Backups.PGBackRest.Manual = nil
+	pgCluster.Spec.Backups.PGBackRest.Restore = nil
+	// Dropping it from the apply would delete it and reshuffle repo slots.
+	if slots := loadRepoSlotMap(live); slots != nil {
+		saveRepoSlotMap(pgCluster, slots)
+	}
+	// Dropping it would end the migration: the next reconcile that renders
+	// the backups would remove the old repo, ready or not.
+	saveRetiringRepoSlots(pgCluster, loadRetiringRepoSlots(live))
+}
+
 // pgBackRestRepoName returns a pgBackRest repo name (repo1..repo4) for the
 // given zero-based storage index.
 func pgBackRestRepoName(index int) string {
@@ -479,7 +502,7 @@ func storageNameToRepoName(c *controller.Context, storageName string, pgCluster 
 	if pgCluster != nil {
 		existing = loadRepoSlotMap(pgCluster)
 	}
-	slotMap := reconcileRepoSlotMap(existing, c.Instance().Spec.Backup.Storages)
+	slotMap := reconcileRepoSlotMap(existing, c.Instance().Spec.Backup.Storages, loadRetiringRepoSlots(pgCluster)...)
 	slot, ok := slotMap[storageName]
 	if !ok {
 		return "", false
@@ -519,8 +542,9 @@ func saveRepoSlotMap(pgCluster *pgv2.PerconaPGCluster, m repoSlotMap) {
 // list of storages, and returns an updated map where:
 // - Existing storages keep their previously assigned slots.
 // - Removed storages are evicted (their slots become free).
-// - New storages are assigned to the lowest available free slot.
-func reconcileRepoSlotMap(existing repoSlotMap, storages []corev1alpha1.InstanceBackupStorage) repoSlotMap {
+// - New storages are assigned to the lowest available free slot. The slots of
+// retiring aren't free: their repos still take WAL, see migrateRepoSlotPaths.
+func reconcileRepoSlotMap(existing repoSlotMap, storages []corev1alpha1.InstanceBackupStorage, retiring ...retiringRepoSlot) repoSlotMap {
 	result := make(repoSlotMap, len(storages))
 
 	// Build a set of current storage names.
@@ -531,6 +555,11 @@ func reconcileRepoSlotMap(existing repoSlotMap, storages []corev1alpha1.Instance
 
 	// Track which slots are occupied.
 	occupied := [maxPGBackRestRepos]bool{}
+	for _, r := range retiring {
+		if r.Slot >= 0 && r.Slot < maxPGBackRestRepos {
+			occupied[r.Slot] = true
+		}
+	}
 
 	// Preserve existing assignments for storages that still exist.
 	for name, slot := range existing {
@@ -631,6 +660,36 @@ func repoHasSucceededBackup(c *controller.Context, repoName string) (bool, error
 	return len(collectRepoBackups(list.Items, c.Name(), repoName)) > 0, nil
 }
 
+// pendingRepoSlotMigrations returns the live cluster's repo slot migrations
+// that have to go on. The ones whose new slot, as slotMap assigns it, has
+// caught up are left out, which frees their old slot.
+func pendingRepoSlotMigrations(c *controller.Context, live *pgv2.PerconaPGCluster, slotMap repoSlotMap) ([]retiringRepoSlot, error) {
+	retiring := loadRetiringRepoSlots(live)
+
+	// A retiring entry for a storage no longer configured at all
+	// (e.g. removed mid-migration) is dropped immediately: there is nothing
+	// left to wait for.
+	kept := retiring[:0]
+	for _, r := range retiring {
+		newSlot, stillConfigured := slotMap[r.Storage]
+		if !stillConfigured {
+			continue
+		}
+		status := repoStatusByName(live, pgBackRestRepoName(newSlot))
+		if status != nil && status.StanzaCreated {
+			hasBackup, err := repoHasSucceededBackup(c, pgBackRestRepoName(newSlot))
+			if err != nil {
+				return nil, err
+			}
+			if hasBackup {
+				continue // migration complete
+			}
+		}
+		kept = append(kept, r)
+	}
+	return kept, nil
+}
+
 // migrateRepoSlotPaths protects a live, already-archiving pgBackRest repo
 // from having its path rewritten in place: doing so while WAL archiving is
 // active can race an in-flight async archive-push, whose local worker
@@ -663,31 +722,10 @@ func repoHasSucceededBackup(c *controller.Context, repoName string) (bool, error
 // use, so the operator must free one (e.g. remove an unused storage) before
 // the path change can be applied safely.
 func migrateRepoSlotPaths(c *controller.Context, live *pgv2.PerconaPGCluster, slotMap repoSlotMap, storages []controller.ResolvedBackupStorage) ([]retiringRepoSlot, error) {
-	retiring := loadRetiringRepoSlots(live)
-
-	// Complete migrations whose new slot has caught up, freeing their old
-	// slot. A retiring entry for a storage no longer configured at all
-	// (e.g. removed mid-migration) is dropped immediately: there is nothing
-	// left to wait for.
-	kept := retiring[:0]
-	for _, r := range retiring {
-		newSlot, stillConfigured := slotMap[r.Storage]
-		if !stillConfigured {
-			continue
-		}
-		status := repoStatusByName(live, pgBackRestRepoName(newSlot))
-		if status != nil && status.StanzaCreated {
-			hasBackup, err := repoHasSucceededBackup(c, pgBackRestRepoName(newSlot))
-			if err != nil {
-				return nil, err
-			}
-			if hasBackup {
-				continue // migration complete; old slot drops out below.
-			}
-		}
-		kept = append(kept, r)
+	retiring, err := pendingRepoSlotMigrations(c, live, slotMap)
+	if err != nil {
+		return nil, err
 	}
-	retiring = kept
 
 	occupied := [maxPGBackRestRepos]bool{}
 	for _, slot := range slotMap {

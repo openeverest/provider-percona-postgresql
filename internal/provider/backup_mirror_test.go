@@ -1902,3 +1902,93 @@ func TestApplyBackupSettings_AdoptedCredentials(t *testing.T) {
 		assert.Equal(t, []string{"pg-pgbackrest-repo2-creds"}, mounted(reconcile(t, true)))
 	})
 }
+
+// migratingLiveCluster returns adoptedLiveCluster with aws's move from repo1
+// to repo2 under way. repo2Ready says whether repo2 has its stanza.
+func migratingLiveCluster(repo2Ready bool) *pgv2.PerconaPGCluster {
+	live := adoptedLiveCluster(true)
+	live.Annotations = map[string]string{
+		repoSlotMapAnnotation:       `{"aws":1}`,
+		repoPathMigrationAnnotation: `[{"slot":0,"storage":"aws"}]`,
+	}
+	pgBackRest := &live.Spec.Backups.PGBackRest
+	pgBackRest.Repos = append(pgBackRest.Repos, upstreamv1beta1.PGBackRestRepo{
+		Name: "repo2", S3: &upstreamv1beta1.RepoS3{Bucket: "backups", Endpoint: "s3.eu-west-1.amazonaws.com", Region: "eu-west-1"},
+	})
+	pgBackRest.Global["repo2-path"] = "/team-a/backups/everest/pg/pg-uid/aws"
+	live.Status.PGBackRest.Repos = append(live.Status.PGBackRest.Repos, upstreamv1beta1.RepoStatus{Name: "repo2", StanzaCreated: repo2Ready})
+	return live
+}
+
+func repoNames(cluster *pgv2.PerconaPGCluster) []string {
+	var names []string
+	for _, repo := range cluster.Spec.Backups.PGBackRest.Repos {
+		names = append(names, repo.Name)
+	}
+	return names
+}
+
+// A backup configuration error in the middle of a migration must not make the
+// provider forget it: the next good reconcile would drop repo1 at once.
+func TestKeepBackupSettings_KeepsMigration(t *testing.T) {
+	t.Parallel()
+
+	live := migratingLiveCluster(false)
+	kept := &pgv2.PerconaPGCluster{ObjectMeta: metav1.ObjectMeta{Name: "pg", Namespace: repoTestNamespace}}
+	keepBackupSettings(kept, live)
+	kept.Status = live.Status
+
+	c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), kept)...)
+	cluster := &pgv2.PerconaPGCluster{}
+	require.NoError(t, applyBackupSettings(c, cluster, false))
+
+	assert.ElementsMatch(t, []string{"repo1", "repo2"}, repoNames(cluster), "repo2 isn't ready, so repo1 stays")
+	assert.Equal(t, "/pg-pgbouncer/dbc-uid-123", cluster.Spec.Backups.PGBackRest.Global["repo1-path"])
+}
+
+func TestApplyBackupSettings_StorageAddedDuringMigration(t *testing.T) {
+	t.Parallel()
+
+	t.Run("does not get the retiring slot", func(t *testing.T) {
+		t.Parallel()
+
+		in := backupInstance("aws", "new")
+		objs := append(s3Storage("aws", awsParameters, nil), s3Storage("new", awsParameters, nil)...)
+		live := migratingLiveCluster(false)
+		c := newRepoTestContext(t, in, append(objs, live)...)
+		cluster := &pgv2.PerconaPGCluster{}
+
+		// What an on-demand backup to the new storage resolves to before the
+		// slot map has it: repo1 would put it in v1's repo.
+		repoName, found := storageNameToRepoName(c, "new", live)
+		assert.True(t, found)
+		assert.Equal(t, "repo3", repoName)
+
+		require.NoError(t, applyBackupSettings(c, cluster, false))
+
+		assert.ElementsMatch(t, []string{"repo1", "repo2", "repo3"}, repoNames(cluster))
+		assert.Equal(t, "/pg-pgbouncer/dbc-uid-123", cluster.Spec.Backups.PGBackRest.Global["repo1-path"])
+		assert.JSONEq(t, `{"aws":1,"new":2}`, cluster.Annotations[repoSlotMapAnnotation])
+		assert.JSONEq(t, `[{"slot":0,"storage":"aws"}]`, cluster.Annotations[repoPathMigrationAnnotation])
+	})
+
+	t.Run("gets it once the migration completes and no other slot is free", func(t *testing.T) {
+		t.Parallel()
+
+		in := backupInstance("aws", "b", "c", "new")
+		live := migratingLiveCluster(true)
+		live.Annotations[repoSlotMapAnnotation] = `{"aws":1,"b":2,"c":3}`
+		// repo1's stanza is gone from the status, so nothing guards its path.
+		live.Status.PGBackRest.Repos = live.Status.PGBackRest.Repos[1:]
+		objs := []client.Object{live, succeededBackup("pg-repo2-full-abcde", "pg", "repo2")}
+		for _, name := range []string{"aws", "b", "c", "new"} {
+			objs = append(objs, s3Storage(name, awsParameters, nil)...)
+		}
+		cluster := &pgv2.PerconaPGCluster{}
+
+		require.NoError(t, applyBackupSettings(newRepoTestContext(t, in, objs...), cluster, false))
+
+		assert.JSONEq(t, `{"aws":1,"b":2,"c":3,"new":0}`, cluster.Annotations[repoSlotMapAnnotation])
+		assert.NotContains(t, cluster.Annotations, repoPathMigrationAnnotation)
+	})
+}
