@@ -209,7 +209,6 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if live.Spec.LogCollector != nil {
 		existingLogCollectorImage = live.Spec.LogCollector.Image
 	}
-	existingPGBackRestImage := live.Spec.Backups.PGBackRest.Image
 	gisEnabled, err := engineGISEnabled(engine)
 	if err != nil {
 		return err
@@ -220,7 +219,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	}
 	if cluster.Spec.Backups.PGBackRest.Image == "" {
 		if image := controller.GetDefaultImage(providerSpec, componentTypePGBackRest); image != "" {
-			cluster.Spec.Backups.PGBackRest.Image = gatedSidecarImage(c, engineRestartSeverity(live), "pgBackRest", existingPGBackRestImage, image)
+			cluster.Spec.Backups.PGBackRest.Image = gatedPGBackRestImage(c, live, image)
 		} else {
 			return fmt.Errorf("cannot resolve default pgbackrest image from versions catalog")
 		}
