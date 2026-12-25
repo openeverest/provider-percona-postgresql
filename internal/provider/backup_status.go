@@ -97,15 +97,11 @@ func (p *Provider) BackupStorageStatuses(c *controller.Context) ([]corev1alpha1.
 // been attempted yet (no status entry, e.g. a brand-new cluster) or having
 // succeeded.
 func repoStanzaCreateFailed(pgCluster *pgv2.PerconaPGCluster, repoName string) bool {
-	if pgCluster == nil || pgCluster.Status.PGBackRest == nil || repoName == "" {
+	if repoName == "" {
 		return false
 	}
-	for _, repo := range pgCluster.Status.PGBackRest.Repos {
-		if repo.Name == repoName {
-			return !repo.StanzaCreated
-		}
-	}
-	return false
+	status := repoStatusByName(pgCluster, repoName)
+	return status != nil && !status.StanzaCreated
 }
 
 // latestStanzaCreateFailureMessage returns the message of the most recent

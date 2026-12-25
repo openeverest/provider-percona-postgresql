@@ -195,6 +195,10 @@ test-integration-backup: ## Run backup integration tests.
 test-integration-backup-datasource: ## Run backup datasource integration tests.
 	. ./test/vars.sh && chainsaw test --config ./test/integration/.chainsaw.yaml ./test/integration/backup/datasource
 
+.PHONY: test-integration-backup-path-migration
+test-integration-backup-path-migration: ## Run backup repo path migration integration tests.
+	. ./test/vars.sh && chainsaw test --config ./test/integration/.chainsaw.yaml ./test/integration/backup/path-migration
+
 .PHONY: test-integration-env-up
 test-integration-env-up: openeverest-checkout ## Bootstrap the local environment for integration tests.
 	$(MAKE) k3d-cluster-up
