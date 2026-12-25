@@ -80,3 +80,7 @@ package provider
 // +kubebuilder:rbac:groups=monitoring.openeverest.io,resources=monitoringclasses;monitoringdestinations;monitoringbindings,verbs=get;list;watch
 // +kubebuilder:rbac:groups=monitoring.openeverest.io,resources=monitoringbindings/status,verbs=patch
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get
+// Allow BackupStorageStatuses to read the operator's UnableToCreateStanzas
+// events when surfacing why a storage has no PITR window yet (see
+// backup_status.go, issue #173).
+// +kubebuilder:rbac:groups="",resources=events,verbs=get;list

@@ -6,8 +6,10 @@ import (
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
+	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -130,4 +132,73 @@ func TestCollectRepoBackups_EmptyRepoNameMatchesNothing(t *testing.T) {
 	}, "pg-prod", "")
 
 	assert.Empty(t, got)
+}
+
+func TestRepoStanzaCreateFailed(t *testing.T) {
+	t.Parallel()
+
+	withRepos := func(repos ...upstreamv1beta1.RepoStatus) *pgv2.PerconaPGCluster {
+		cluster := &pgv2.PerconaPGCluster{}
+		cluster.Status.PGBackRest = &upstreamv1beta1.PGBackRestStatus{Repos: repos}
+		return cluster
+	}
+
+	tests := []struct {
+		name      string
+		pgCluster *pgv2.PerconaPGCluster
+		repoName  string
+		want      bool
+	}{
+		{"nil cluster", nil, "repo1", false},
+		{"empty repo name", withRepos(upstreamv1beta1.RepoStatus{Name: "repo1"}), "", false},
+		{"no status entry yet", withRepos(), "repo1", false},
+		{"other repo only", withRepos(upstreamv1beta1.RepoStatus{Name: "repo2", StanzaCreated: false}), "repo1", false},
+		{"stanza created", withRepos(upstreamv1beta1.RepoStatus{Name: "repo1", StanzaCreated: true}), "repo1", false},
+		{"stanza not created", withRepos(upstreamv1beta1.RepoStatus{Name: "repo1", StanzaCreated: false}), "repo1", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, repoStanzaCreateFailed(tt.pgCluster, tt.repoName))
+		})
+	}
+}
+
+func TestLatestEventMessage(t *testing.T) {
+	t.Parallel()
+
+	mkEvent := func(name string, offset time.Duration, involvedName, reason, message string) corev1.Event {
+		return corev1.Event{
+			ObjectMeta:     metav1.ObjectMeta{Name: name},
+			InvolvedObject: corev1.ObjectReference{Name: involvedName},
+			Reason:         reason,
+			Message:        message,
+			LastTimestamp:  metav1.NewTime(pitrBase.Add(offset)),
+		}
+	}
+
+	t.Run("no match returns empty", func(t *testing.T) {
+		t.Parallel()
+		events := []corev1.Event{mkEvent("e1", 0, "pg-prod", "SomethingElse", "msg")}
+		assert.Empty(t, latestEventMessage(events, "pg-prod", "UnableToCreateStanzas"))
+	})
+
+	t.Run("filters by involved object and reason", func(t *testing.T) {
+		t.Parallel()
+		events := []corev1.Event{
+			mkEvent("other-cluster", 0, "pg-staging", "UnableToCreateStanzas", "wrong cluster"),
+			mkEvent("other-reason", 0, "pg-prod", "StanzasCreated", "wrong reason"),
+			mkEvent("match", 0, "pg-prod", "UnableToCreateStanzas", "archive directory not empty"),
+		}
+		assert.Equal(t, "archive directory not empty", latestEventMessage(events, "pg-prod", "UnableToCreateStanzas"))
+	})
+
+	t.Run("picks the most recent by LastTimestamp", func(t *testing.T) {
+		t.Parallel()
+		events := []corev1.Event{
+			mkEvent("older", 0, "pg-prod", "UnableToCreateStanzas", "older error"),
+			mkEvent("newer", time.Hour, "pg-prod", "UnableToCreateStanzas", "newer error"),
+		}
+		assert.Equal(t, "newer error", latestEventMessage(events, "pg-prod", "UnableToCreateStanzas"))
+	})
 }

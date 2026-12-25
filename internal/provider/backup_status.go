@@ -8,6 +8,7 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -17,9 +18,23 @@ import (
 
 // Reasons published on InstanceBackupStoragePITRStatus.
 const (
-	pitrReasonWindowAvailable = "WindowAvailable"
-	pitrReasonNoBackups       = "NoRestorableBackup"
+	pitrReasonWindowAvailable    = "WindowAvailable"
+	pitrReasonNoBackups          = "NoRestorableBackup"
+	pitrReasonStanzaCreateFailed = "StanzaCreateFailed"
 )
+
+// eventReasonUnableToCreateStanzas is the Kubernetes Event reason the
+// operator records (on the cluster it controls) each time pgBackRest's
+// "stanza-create" command fails for a repo. See
+// https://github.com/openeverest/provider-percona-postgresql/issues/173:
+// stanza-create can fail forever after a repo's path is rewritten in place
+// while WAL archiving is active (e.g. v1-to-v2 adoption), leaving
+// status.pgbackrest.repos[repoN].stanzaCreated permanently false with no
+// other detail on the CRD surface. Surfacing the event's message here lets
+// callers (e.g. a migration tool polling PITR status) fail fast with
+// pgBackRest's own error instead of only ever seeing "No Succeeded backup on
+// this storage yet".
+const eventReasonUnableToCreateStanzas = "UnableToCreateStanzas"
 
 var _ controller.InstanceBackupStatusReporter = (*Provider)(nil)
 
@@ -54,10 +69,77 @@ func (p *Provider) BackupStorageStatuses(c *controller.Context) ([]corev1alpha1.
 		if s.PITR != nil && s.PITR.Enabled {
 			repoName, _ := storageNameToRepoName(c, s.StorageRef.Name, pgCluster)
 			entry.PITR = pitrWindow(collectRepoBackups(list.Items, c.Name(), repoName))
+
+			// No Succeeded backup is also what a stanza-create stuck on
+			// "archive directory not empty" looks like from the backup list
+			// alone (see issue #173): the operator never takes a first
+			// backup while stanzaCreated stays false. Report that specific
+			// cause, with pgBackRest's own error, instead of leaving callers
+			// to assume the storage is merely new.
+			if entry.PITR.Reason == pitrReasonNoBackups && repoStanzaCreateFailed(pgCluster, repoName) {
+				msg, err := latestStanzaCreateFailureMessage(c)
+				if err != nil {
+					return nil, fmt.Errorf("list events for stanza-create failure on %q: %w", s.StorageRef.Name, err)
+				}
+				if msg != "" {
+					entry.PITR.Reason = pitrReasonStanzaCreateFailed
+					entry.PITR.Message = msg
+				}
+			}
 		}
 		out = append(out, entry)
 	}
 	return out, nil
+}
+
+// repoStanzaCreateFailed reports whether pgCluster's status says
+// stanza-create has run for repoName and failed, as opposed to not having
+// been attempted yet (no status entry, e.g. a brand-new cluster) or having
+// succeeded.
+func repoStanzaCreateFailed(pgCluster *pgv2.PerconaPGCluster, repoName string) bool {
+	if pgCluster == nil || pgCluster.Status.PGBackRest == nil || repoName == "" {
+		return false
+	}
+	for _, repo := range pgCluster.Status.PGBackRest.Repos {
+		if repo.Name == repoName {
+			return !repo.StanzaCreated
+		}
+	}
+	return false
+}
+
+// latestStanzaCreateFailureMessage returns the message of the most recent
+// UnableToCreateStanzas event recorded against the operator's cluster, ""
+// when there is none.
+func latestStanzaCreateFailureMessage(c *controller.Context) (string, error) {
+	events := &corev1.EventList{}
+	if err := c.List(events); err != nil {
+		return "", err
+	}
+	return latestEventMessage(events.Items, c.Name(), eventReasonUnableToCreateStanzas), nil
+}
+
+// latestEventMessage returns the Message of the event with the given reason
+// whose InvolvedObject.Name is involvedName, most recent by LastTimestamp,
+// "" when none match. The event's InvolvedObject.Kind is deliberately not
+// checked: the operator records UnableToCreateStanzas on the internal
+// PostgresCluster CR it manages (same name as the PerconaPGCluster, in its
+// namespace), a type this provider otherwise never reads.
+func latestEventMessage(events []corev1.Event, involvedName, reason string) string {
+	var latest *corev1.Event
+	for i := range events {
+		e := &events[i]
+		if e.InvolvedObject.Name != involvedName || e.Reason != reason {
+			continue
+		}
+		if latest == nil || latest.LastTimestamp.Before(&e.LastTimestamp) {
+			latest = e
+		}
+	}
+	if latest == nil {
+		return ""
+	}
+	return latest.Message
 }
 
 // enqueueOperatorBackupInstance maps a PerconaPGBackup event to a reconcile
