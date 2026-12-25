@@ -40,7 +40,7 @@ never manages pods directly — all lifecycle work is delegated to the operator.
 
 | provider-percona-postgresql | OpenEverest | Percona Operator for PostgreSQL | Kubernetes |
 |---|---|---|---|
-| `0.8.x` | `2.0.0-alpha.2` | `3.1.x` | `1.32` – `1.34` |
+| `0.8.x` | `2.0.0-alpha.2` | `3.1.x` | `1.35`+ |
 | `0.7.x` | `2.0.0-alpha.1` | `3.1.x` | `1.32` – `1.34` |
 | `0.6.x` | `2.0.0-dev.4` | `3.0.x` | `1.30` – `1.34` |
 | `0.5.x` | `2.0.0-dev.4` | `3.0.x` | `1.30` – `1.34` |
