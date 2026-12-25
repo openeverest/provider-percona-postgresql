@@ -135,6 +135,7 @@ func TestConvergedCRVersion(t *testing.T) {
 		require.Len(t, pending, 1)
 		assert.Equal(t, "upgrade-to-0.7.3", pending[0].ApprovalToken, "token names the provider release, not operator internals")
 		assert.Equal(t, corev1alpha1.MaintenanceRollingRestart, pending[0].Severity)
+		assert.Equal(t, "Apply the new operator compatibility version (causes a rolling restart)", pending[0].Description)
 	})
 
 	t.Run("a single engine replica has no failover target: classified as downtime", func(t *testing.T) {
@@ -148,6 +149,7 @@ func TestConvergedCRVersion(t *testing.T) {
 		require.Len(t, pending, 1)
 		assert.Equal(t, corev1alpha1.MaintenanceDowntime, pending[0].Severity,
 			"restarting the only engine pod is the outage, not a blip with a standby to fail over to")
+		assert.Equal(t, "Apply the new operator compatibility version (causes downtime while the pods restart)", pending[0].Description)
 	})
 
 	t.Run("a single PgBouncer replica fronting an HA engine is still classified as downtime", func(t *testing.T) {
@@ -161,6 +163,7 @@ func TestConvergedCRVersion(t *testing.T) {
 		require.Len(t, pending, 1)
 		assert.Equal(t, corev1alpha1.MaintenanceDowntime, pending[0].Severity,
 			"crVersion rolls PgBouncer too; its single replica restarting drops every connection routed through it")
+		assert.Equal(t, "Apply the new operator compatibility version (causes downtime while the pods restart)", pending[0].Description)
 	})
 
 	t.Run("tolerant instance converges hands-off", func(t *testing.T) {
