@@ -5,8 +5,8 @@ metadata:
   name: core-pgbackrest-image-upgrade
 spec:
   description: |
-    Regression test for #151: pgBackRest runs as a sidecar in every instance
-    pod, and its image floats with the provider's own version catalog
+    Regression test for #151: while backups are enabled, pgBackRest runs as a
+    sidecar in every instance pod, and its image floats with the provider's own version catalog
     rather than an Instance field the owner controls. Simulate an adopted
     cluster that already runs a pgBackRest image other than today's catalog
     default (e.g. one created by an older provider release, or by
@@ -33,6 +33,18 @@ spec:
       try:
         - assert:
             file: 00-assert.yaml
+
+    - name: setup-backup
+      try:
+        - script:
+            timeout: 150s
+            content: |
+              # SeaweedFS (dev/resources/seaweedfs.yaml) is deployed before the suite runs.
+              kubectl wait deploy/seaweedfs --for=condition=Available -n seaweedfs --timeout=120s
+        - apply:
+            file: 05-install.yaml
+        - assert:
+            file: 05-assert.yaml
 
     - name: create-cluster
       try:
@@ -72,29 +84,6 @@ spec:
                 exit 1
               fi
 
-    - name: record-engine-pod-uid
-      try:
-        - script:
-            timeout: 60s
-            content: |
-              set -e
-              # The single engine pod, identified by the UID kubelet/the
-              # kubelet-apiserver assign it at creation: it only changes
-              # when the pod is actually deleted and recreated, which is
-              # what "rolls the pod" means at the k8s level - unlike the
-              # PerconaPGCluster spec field, which could read "held" while
-              # the operator still restarts the pod for an unrelated reason.
-              for i in $(seq 1 30); do
-                POD_UID="$(kubectl get pods -n ${NAMESPACE} \
-                  -l postgres-operator.crunchydata.com/cluster=pg-pgbackrest-upgrade,postgres-operator.crunchydata.com/data=postgres \
-                  -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null || true)"
-                [ -n "$POD_UID" ] && break
-                sleep 2
-              done
-              echo "engine pod UID before adoption: ${POD_UID}"
-              test -n "${POD_UID}"
-              echo "${POD_UID}" > "/tmp/pg-pgbackrest-pod-uid-${NAMESPACE}"
-
     - name: simulate-adopted-cluster
       try:
         - script:
@@ -108,6 +97,39 @@ spec:
               # default on the next Sync.
               kubectl patch perconapgclusters.pgv2.percona.com/pg-pgbackrest-upgrade -n "${NAMESPACE}" --type=merge \
                 -p "{\"spec\":{\"backups\":{\"pgbackrest\":{\"image\":\"${ADOPTED_IMAGE}\"}}}}"
+
+    - name: record-engine-pod-uid
+      try:
+        - script:
+            timeout: 10m
+            content: |
+              set -e
+              ADOPTED_IMAGE="$(cat /tmp/pg-pgbackrest-adopted-image-${NAMESPACE})"
+              # A real adopted cluster already runs the adopted image, but the
+              # patch above rolls the engine pod onto it. Wait for that roll to
+              # finish, so the UID recorded here is the one that must survive
+              # until the bump is approved. The UID identifies the single
+              # engine pod: it only changes when the pod is actually deleted
+              # and recreated, which is what "rolls the pod" means at the k8s
+              # level - unlike the PerconaPGCluster spec field, which could
+              # read "held" while the operator still restarts the pod for an
+              # unrelated reason.
+              for i in $(seq 1 100); do
+                POD="$(kubectl get pods -n ${NAMESPACE} \
+                  -l postgres-operator.crunchydata.com/cluster=pg-pgbackrest-upgrade,postgres-operator.crunchydata.com/data=postgres \
+                  -o jsonpath='{.items[0].metadata.uid} {.items[0].spec.containers[?(@.name=="pgbackrest")].image} {.items[0].status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)"
+                POD_UID="${POD%% *}"
+                [ -n "${POD_UID}" ] && [ "${POD}" = "${POD_UID} ${ADOPTED_IMAGE} True" ] && break
+                sleep 4
+              done
+              echo "engine pod on the adopted image (uid, image, ready): ${POD}"
+              test -n "${POD_UID}"
+              test "${POD}" = "${POD_UID} ${ADOPTED_IMAGE} True"
+              echo "${POD_UID}" > "/tmp/pg-pgbackrest-pod-uid-${NAMESPACE}"
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,perconapgclusters.pgv2.percona.com,instance -o wide
 
     - name: adopted-image-is-held-for-approval
       try:
@@ -201,22 +223,29 @@ spec:
         - script:
             # Confirm approval drove a real pod roll (not just a field that
             # was never actually wired up): the engine pod's UID must differ
-            # from the one recorded before the bump was held. The operator
-            # needs some time after the CR field converges to actually
-            # delete/recreate the pod, so poll instead of checking once.
-            timeout: 120s
+            # from the one recorded while the bump was held, and the new pod
+            # must run the catalog default image. The operator needs some time
+            # after the CR field converges to actually delete/recreate the
+            # pod, so poll instead of checking once.
+            timeout: 10m
             content: |
               set -e
               POD_UID_BEFORE="$(cat /tmp/pg-pgbackrest-pod-uid-${NAMESPACE})"
-              for i in $(seq 1 30); do
-                POD_UID_AFTER="$(kubectl get pods -n ${NAMESPACE} \
+              DEFAULT_IMAGE="$(cat "/tmp/pg-pgbackrest-default-image-${NAMESPACE}")"
+              for i in $(seq 1 100); do
+                POD="$(kubectl get pods -n ${NAMESPACE} \
                   -l postgres-operator.crunchydata.com/cluster=pg-pgbackrest-upgrade,postgres-operator.crunchydata.com/data=postgres \
-                  -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null || true)"
-                [ -n "${POD_UID_AFTER}" ] && [ "${POD_UID_AFTER}" != "${POD_UID_BEFORE}" ] && break
+                  -o jsonpath='{.items[0].metadata.uid} {.items[0].spec.containers[?(@.name=="pgbackrest")].image}' 2>/dev/null || true)"
+                POD_UID_AFTER="${POD%% *}"
+                IMAGE_AFTER="${POD#* }"
+                [ -n "${POD_UID_AFTER}" ] && [ "${POD_UID_AFTER}" != "${POD_UID_BEFORE}" ] \
+                  && [ "${IMAGE_AFTER}" = "${DEFAULT_IMAGE}" ] && break
                 sleep 4
               done
-              echo "engine pod UID after approval: ${POD_UID_AFTER} (was ${POD_UID_BEFORE})"
+              echo "engine pod after approval: ${POD_UID_AFTER} on ${IMAGE_AFTER} (was ${POD_UID_BEFORE})"
+              test -n "${POD_UID_AFTER}"
               test "${POD_UID_AFTER}" != "${POD_UID_BEFORE}"
+              test "${IMAGE_AFTER}" = "${DEFAULT_IMAGE}"
       catch:
         - script:
             content: |
