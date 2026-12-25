@@ -1,0 +1,149 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: core-reclaim-policy
+spec:
+  description: |
+    storageReclaimPolicy against a real PG operator: with Retain, deleting the
+    Instance keeps its volumes and database user Secret, and an Instance
+    re-created under the same name starts on the same volumes, with the same
+    password and the data written before. The policy can be changed on a
+    running Instance, and without it the volumes and the user Secret are
+    deleted together with the Instance.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,perconapgclusters.pgv2.percona.com,pvc,secret,pods -o wide
+    - script:
+        content: kubectl -n $NAMESPACE get perconapgclusters.pgv2.percona.com -o yaml
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-postgresql
+        tail: 100
+  steps:
+    - name: provider-operator-installed
+      try:
+        - assert:
+            file: 00-assert.yaml
+
+    - name: create-cluster-with-retain
+      try:
+        - apply:
+            file: 10-create-cluster.yaml
+        - assert:
+            timeout: 15m
+            file: 20-assert.yaml
+
+    - name: write-data
+      try:
+        - script:
+            timeout: 5m
+            content: |
+              set -e
+              kubectl run -n "${NAMESPACE}" psql --image=postgres:17 --restart=Never --command -- sleep 3600
+              kubectl wait -n "${NAMESPACE}" --for=condition=Ready pod/psql --timeout=120s
+
+              URI="$(kubectl get secret pg-reclaim-conn -n "${NAMESPACE}" -o jsonpath='{.data.uri}' | base64 -d)"
+              for i in $(seq 30); do
+                kubectl exec -n "${NAMESPACE}" psql -- psql "$URI" -c 'SELECT 1' >/dev/null && break
+                sleep 5
+              done
+              kubectl exec -n "${NAMESPACE}" psql -- psql "$URI" -v ON_ERROR_STOP=1 \
+                -c "CREATE TABLE kept (v text); INSERT INTO kept VALUES ('written-before-delete');"
+
+              FINALIZERS="$(kubectl get perconapgclusters.pgv2.percona.com pg-reclaim -n "${NAMESPACE}" -o jsonpath='{.metadata.finalizers}')"
+              case "$FINALIZERS" in
+                *percona.com/delete-pvc*) echo "Retain cluster has delete-pvc: $FINALIZERS" >&2; exit 1 ;;
+              esac
+
+              PVCS="$(kubectl get pvc -n "${NAMESPACE}" -l postgres-operator.crunchydata.com/cluster=pg-reclaim \
+                -o jsonpath='{range .items[*]}{.metadata.uid}{"\n"}{end}' | sort)"
+              test -n "$PVCS"
+              PASSWORD="$(kubectl get secret pg-reclaim-pguser-postgres -n "${NAMESPACE}" -o jsonpath='{.data.password}')"
+              kubectl create secret generic before-delete -n "${NAMESPACE}" \
+                --from-literal=pvcs="$PVCS" --from-literal=password="$PASSWORD"
+
+    - name: delete-keeps-data
+      try:
+        - script:
+            timeout: 6m
+            content: |
+              set -e
+              kubectl delete instance pg-reclaim -n "${NAMESPACE}" --wait=true --timeout=5m
+
+              WANT="$(kubectl get secret before-delete -n "${NAMESPACE}" -o jsonpath='{.data.pvcs}' | base64 -d)"
+              GOT="$(kubectl get pvc -n "${NAMESPACE}" -l postgres-operator.crunchydata.com/cluster=pg-reclaim \
+                -o jsonpath='{range .items[?(@.status.phase=="Bound")]}{.metadata.uid}{"\n"}{end}' | sort)"
+              echo "want: $WANT"
+              echo "got: $GOT"
+              test "$GOT" = "$WANT"
+              kubectl get secret pg-reclaim-pguser-postgres -n "${NAMESPACE}" -o name
+
+    - name: recreate-on-kept-data
+      try:
+        - apply:
+            file: 10-create-cluster.yaml
+        - assert:
+            timeout: 15m
+            file: 20-assert.yaml
+        - script:
+            timeout: 5m
+            content: |
+              set -e
+              before() {
+                kubectl get secret before-delete -n "${NAMESPACE}" -o jsonpath="{.data.$1}" | base64 -d
+              }
+
+              GOT="$(kubectl get pvc -n "${NAMESPACE}" -l postgres-operator.crunchydata.com/cluster=pg-reclaim \
+                -o jsonpath='{range .items[*]}{.metadata.uid}{"\n"}{end}' | sort)"
+              test "$GOT" = "$(before pvcs)"
+              test "$(kubectl get secret pg-reclaim-pguser-postgres -n "${NAMESPACE}" -o jsonpath='{.data.password}')" = "$(before password)"
+
+              URI="$(kubectl get secret pg-reclaim-conn -n "${NAMESPACE}" -o jsonpath='{.data.uri}' | base64 -d)"
+              for i in $(seq 30); do
+                ROW="$(kubectl exec -n "${NAMESPACE}" psql -- psql "$URI" -tA -c 'SELECT v FROM kept')" && break
+                sleep 5
+              done
+              echo "row: $ROW"
+              test "$ROW" = "written-before-delete"
+
+    - name: change-the-policy-on-a-running-instance
+      try:
+        - script:
+            timeout: 5m
+            content: |
+              set -e
+              # $1: the policy as JSON, $2: whether delete-pvc is expected (yes|no)
+              expect() {
+                kubectl patch instance pg-reclaim -n "${NAMESPACE}" --type=merge \
+                  -p "{\"spec\":{\"components\":{\"engine\":{\"parameters\":{\"storageReclaimPolicy\":$1}}}}}"
+                for i in $(seq 30); do
+                  HAS=no
+                  case "$(kubectl get perconapgclusters.pgv2.percona.com pg-reclaim -n "${NAMESPACE}" -o jsonpath='{.metadata.finalizers}')" in
+                    *percona.com/delete-pvc*) HAS=yes ;;
+                  esac
+                  if [ "$HAS" = "$2" ]; then return 0; fi
+                  sleep 2
+                done
+                echo "policy $1: delete-pvc finalizer present=$HAS, want $2" >&2
+                return 1
+              }
+              expect '"Delete"' yes
+              expect '"Retain"' no
+              expect null yes
+
+    - name: delete-removes-data-by-default
+      try:
+        - script:
+            timeout: 8m
+            content: |
+              set -e
+              kubectl delete instance pg-reclaim -n "${NAMESPACE}" --wait=true --timeout=5m
+
+              for i in $(seq 60); do
+                LEFT="$(kubectl get pvc,secret -n "${NAMESPACE}" -l postgres-operator.crunchydata.com/cluster=pg-reclaim -o name)"
+                if [ -z "$LEFT" ]; then exit 0; fi
+                sleep 2
+              done
+              echo "left behind: $LEFT" >&2
+              exit 1

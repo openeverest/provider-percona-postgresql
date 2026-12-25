@@ -30,7 +30,9 @@ const (
 	componentTypePGBackRest = "pgbackrest"
 
 	// Finalizers applied to the PerconaPGCluster resource to ensure proper
-	// cleanup of dependent resources when the cluster is deleted.
+	// cleanup of dependent resources when the cluster is deleted. delete-pvc
+	// (data volumes and database user Secrets) is left out when the engine's
+	// storageReclaimPolicy asks to retain them.
 	// NOTE: percona.com/delete-backups is intentionally omitted. Backup data
 	// deletion is managed per-Backup via CleanupBackup, respecting each
 	// Backup's DeletionPolicy (Delete vs Retain).
@@ -128,9 +130,9 @@ func (p *Provider) Sync(c *controller.Context) error {
 	defer l.Info("PostgreSQL cluster synced", "cluster", c.Name())
 
 	meta := c.ObjectMeta(c.Name())
-	meta.Finalizers = []string{
-		finalizerDeleteSSL,
-		finalizerDeletePVC,
+	meta.Finalizers = []string{finalizerDeleteSSL}
+	if deleteStorageRequested(c.Instance()) {
+		meta.Finalizers = append(meta.Finalizers, finalizerDeletePVC)
 	}
 	cluster := &pgv2.PerconaPGCluster{
 		ObjectMeta: meta,
@@ -166,6 +168,9 @@ func (p *Provider) Sync(c *controller.Context) error {
 		return err
 	}
 	clusterExists := live.ResourceVersion != ""
+	if err := syncDeletePVCFinalizer(c, live); err != nil {
+		return err
+	}
 
 	// Get the engine component spec
 	engine := c.Instance().Spec.Components[common.ComponentEngine]
@@ -621,6 +626,10 @@ func (p *Provider) Cleanup(c *controller.Context) error {
 	}
 
 	if cluster.GetDeletionTimestamp().IsZero() {
+		// The policy may have changed since the last Sync.
+		if err := syncDeletePVCFinalizer(c, cluster); err != nil {
+			return err
+		}
 		if err := c.Delete(cluster); err != nil {
 			return fmt.Errorf("delete PerconaPGCluster %q: %w", c.Name(), err)
 		}
@@ -637,6 +646,9 @@ func (p *Provider) Cleanup(c *controller.Context) error {
 //
 // TODO: Remove this workaround once Percona PG operator 3.1.0 is adopted,
 // which fixes the race upstream: https://perconadev.atlassian.net/browse/K8SPG-1010
+//
+// When the data volumes are retained, the database user Secrets stay too, so
+// an Instance re-created on that data keeps its passwords.
 func (p *Provider) deleteLeftoverSecrets(c *controller.Context) error {
 	l := log.FromContext(c.Context())
 
@@ -647,7 +659,11 @@ func (p *Provider) deleteLeftoverSecrets(c *controller.Context) error {
 		return fmt.Errorf("list leftover secrets for cluster %q: %w", c.Name(), err)
 	}
 
+	deleteStorage := deleteStorageRequested(c.Instance())
 	for i := range secretList.Items {
+		if !deleteStorage && secretList.Items[i].Labels["postgres-operator.crunchydata.com/role"] == "pguser" {
+			continue
+		}
 		l.Info("Deleting leftover secret", "secret", secretList.Items[i].Name)
 		if err := c.Delete(&secretList.Items[i]); err != nil {
 			return fmt.Errorf("delete leftover secret %q: %w", secretList.Items[i].Name, err)

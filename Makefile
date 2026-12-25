@@ -253,6 +253,10 @@ test-e2e-cluster-core-tls-issuer: ## Run the bring-your-own-CA TLS e2e-cluster t
 test-e2e-cluster-core-version-bundle: ## Run the non-default version bundle e2e-cluster test (requires a running PG operator).
 	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/core/version-bundle
 
+.PHONY: test-e2e-cluster-core-reclaim-policy
+test-e2e-cluster-core-reclaim-policy: ## Run the storageReclaimPolicy e2e-cluster test (requires a running PG operator).
+	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/core/reclaim-policy
+
 .PHONY: load-image
 load-image: ## Import the provider image (IMG) into the k3d cluster.
 	k3d image import ${IMG} -c ${K3D_CLUSTER_NAME}

@@ -234,6 +234,13 @@ spec:
                 scram-sha-256, md5, cert, ldap, radius or reject; trust is not allowed.
                 With tls.mode requireTLS, unencrypted connections stay rejected.
               type: string
+            storageReclaimPolicy:
+              description: |-
+                StorageReclaimPolicy controls what happens to the data volumes when the
+                Instance is deleted: "Delete" (default) removes them; "Retain" keeps them
+                and the database user Secrets, so an Instance with the same name in the
+                same namespace starts on the old data.
+              type: string
           type: object
       type: postgresql
     proxy:
@@ -496,7 +503,32 @@ spec:
               groupType: bordered
               label: Pod scheduling policy
               uiType: group
+            storageClass:
+              dataSource:
+                provider: storageClasses
+              fieldParams:
+                displayEmpty: true
+                label: Storage class
+                modes:
+                  edit:
+                    disabled: true
+              path: spec.components.engine.storage.storageClass
+              uiType: select
+            storageReclaimPolicy:
+              fieldParams:
+                defaultValue: Delete
+                helperText: Whether the data volumes are kept or deleted when the instance is deleted. A new instance with the same name and namespace starts on kept volumes.
+                label: Data on deletion
+                options:
+                  - label: Keep (Retain)
+                    value: Retain
+                  - label: Delete
+                    value: Delete
+              path: spec.components.engine.parameters.storageReclaimPolicy
+              uiType: select
           componentsOrder:
+            - storageClass
+            - storageReclaimPolicy
             - configuration
             - pgHBA
             - logCollector
