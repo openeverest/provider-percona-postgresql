@@ -70,25 +70,38 @@ spec:
             content: |
               kubectl patch perconapgclusters.pgv2.percona.com/mig-pg-cluster -n "$NAMESPACE" --type=merge \
                 -p '{"spec":{"backups":{"pgbackrest":{"global":{"repo1-path":"/legacy/v1-style/stale-path"}}}}}'
+              # Leave the path to the provider, as the v1-to-v2 migration does: a
+              # field kubectl co-owns would survive the provider dropping repo1.
+              for i in $(seq 1 10); do
+                kubectl get perconapgclusters.pgv2.percona.com/mig-pg-cluster -n "$NAMESPACE" -o json --show-managed-fields |
+                  jq -c '{metadata: {resourceVersion: .metadata.resourceVersion, managedFields: [.metadata.managedFields[] | select(.manager != "kubectl-patch" or .subresource == "status")]}}' > "/tmp/mig-managed-fields-$NAMESPACE"
+                kubectl patch perconapgclusters.pgv2.percona.com/mig-pg-cluster -n "$NAMESPACE" --type=merge \
+                  --patch-file "/tmp/mig-managed-fields-$NAMESPACE" && rm -f "/tmp/mig-managed-fields-$NAMESPACE" && exit 0
+                sleep 1
+              done
+              exit 1
         - assert:
             file: 12-assert.yaml
 
     # The on-demand Backup resolves to the new slot (repo2), proving
-    # scheduling and mirroring already follow the migrated slot map.
+    # scheduling and mirroring already follow the migrated slot map. The
+    # provider holds it until repo2's stanza exists.
     - name: create-backup
-      try:
-        - apply:
-            file: 20-create-backup.yaml
-        - assert:
-            file: 20-assert.yaml
-
-    # Complete the migration: repo2 gets its own stanza and first backup.
-    - name: complete-migration
       try:
         - script:
             content: |
               kubectl patch perconapgclusters.pgv2.percona.com/mig-pg-cluster -n "$NAMESPACE" --subresource status --type=merge \
                 -p '{"status":{"pgbackrest":{"repos":[{"name":"repo1","stanzaCreated":true},{"name":"repo2","stanzaCreated":true}]}}}'
+        - apply:
+            file: 20-create-backup.yaml
+        - assert:
+            file: 20-assert.yaml
+
+    # Complete the migration: repo2 has its stanza and gets its first backup.
+    - name: complete-migration
+      try:
+        - script:
+            content: |
               kubectl patch perconapgbackups.pgv2.percona.com/mig-backup -n "$NAMESPACE" --subresource status --type=merge \
                 -p "{\"status\":{\"state\":\"Succeeded\",\"backupName\":\"$(date +%Y%m%d)-mig-backup-set\",\"completed\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}}"
         - assert:
