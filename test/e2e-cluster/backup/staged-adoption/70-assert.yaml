@@ -1,0 +1,32 @@
+# Migration complete: none of v1's repos is left.
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: pg-staged
+  (annotations."openeverest.io/repo-slot-map"): '{"storage-a":3,"storage-b":0,"storage-c":1}'
+  (annotations."openeverest.io/repo-path-migrations" || ''): ''
+spec:
+  backups:
+    enabled: true
+    pgbackrest:
+      global:
+        (ends_with("repo1-path" || '', '/storage-b')): true
+        (ends_with("repo2-path" || '', '/storage-c')): true
+        (contains(keys(@), 'repo3-path')): false
+        (ends_with("repo4-path" || '', '/storage-a')): true
+      (length(repos)): 3
+      (length(configuration)): 3
+status:
+  postgres:
+    ready: 1
+  pgbackrest:
+    (length(repos)): 3
+---
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: pg-staged
+status:
+  phase: Provisioned
+  (conditions[?type == 'BackupConfigured'] | [0].status): "True"
+  (conditions[?type == 'Ready'] | [0].status): "True"

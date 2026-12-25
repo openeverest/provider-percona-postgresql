@@ -1,0 +1,52 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: pg-staged
+spec:
+  providerRef:
+    name: provider-percona-postgresql
+  backup:
+    enabled: true
+    classRef:
+      name: pg
+    storages:
+      - storageRef:
+          name: storage-a
+        # A schedule is required: the provider prunes storages that have
+        # neither schedules nor Backup CRs. It must not run during the test.
+        schedules:
+          - name: full-storage-a
+            enabled: true
+            cron: "0 2 1 1 *"
+      - storageRef:
+          name: storage-b
+        schedules:
+          - name: full-storage-b
+            enabled: true
+            cron: "0 2 1 1 *"
+      - storageRef:
+          name: storage-c
+        schedules:
+          - name: full-storage-c
+            enabled: true
+            cron: "0 2 1 1 *"
+  components:
+    engine:
+      type: postgresql
+      replicas: 1
+      storage:
+        size: 1Gi
+      resources:
+        limits:
+          cpu: 600m
+          memory: 512Mi
+        requests:
+          cpu: 300m
+          memory: 256Mi
+    proxy:
+      type: pgbouncer
+      replicas: 1
+      resources:
+        limits:
+          cpu: 200m
+          memory: 128Mi
