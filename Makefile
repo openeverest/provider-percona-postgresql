@@ -241,6 +241,10 @@ test-e2e-cluster: ## Run E2E cluster tests (requires PG operator).
 test-e2e-cluster-backup-path-migration: ## Run the backup repo path migration e2e-cluster test (requires a running PG operator).
 	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/backup/path-migration
 
+.PHONY: test-e2e-cluster-backup-multi-storage-adoption
+test-e2e-cluster-backup-multi-storage-adoption: ## Run the multi-storage v1 adoption e2e-cluster test (requires a running PG operator).
+	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/backup/multi-storage-adoption
+
 .PHONY: test-e2e-cluster-datasource-backup
 test-e2e-cluster-datasource-backup: ## Run backup datasource e2e-cluster test (requires a running PG operator).
 	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/datasource/backup

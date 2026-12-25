@@ -1,0 +1,33 @@
+# storage-a caught up: the operator takes the first repo's first backup by
+# itself. storage-b has its stanza but no backup, so both v1 repos stay: one
+# Secret holds the credentials of both.
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: pg-multi
+  (annotations."openeverest.io/repo-slot-map"): '{"storage-a":2,"storage-b":3}'
+  (annotations."openeverest.io/repo-path-migrations"): '[{"slot":0,"storage":"storage-a"},{"slot":1,"storage":"storage-b"}]'
+spec:
+  backups:
+    enabled: true
+    pgbackrest:
+      global:
+        repo1-path: (join('/', ['', 'v1', $namespace, 'pg-multi', '1']))
+        repo2-path: (join('/', ['', 'v1', $namespace, 'pg-multi', '2']))
+        (ends_with("repo3-path" || '', '/storage-a')): true
+        (ends_with("repo4-path" || '', '/storage-b')): true
+      (length(repos)): 4
+      (length(configuration)): 3
+      (configuration[?secret.name == 'pg-multi-pgbackrest-secrets'] | length(@)): 1
+status:
+  pgbackrest:
+    (repos[?name == 'repo3'] | [0].stanzaCreated): true
+    (repos[?name == 'repo3'] | [0].replicaCreateBackupComplete): true
+    (repos[?name == 'repo4'] | [0].stanzaCreated): true
+---
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: pg-multi
+status:
+  (conditions[?type == 'BackupConfigured'] | [0].reason): SlotAssignmentFailed

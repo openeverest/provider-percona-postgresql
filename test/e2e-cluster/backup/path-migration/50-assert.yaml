@@ -11,7 +11,7 @@ spec:
     pgbackrest:
       global:
         (contains(keys(@), 'repo1-path')): false
-        (ends_with("repo2-path", '/seaweedfs-storage')): true
+        (ends_with("repo2-path" || '', '/seaweedfs-storage')): true
       (length(repos)): 1
       (repos[0].name): repo2
       (length(configuration)): 1
