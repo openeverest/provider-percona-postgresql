@@ -399,6 +399,9 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 		repoName := pgBackRestRepoName(r.Slot)
 		rendered.hold(live, repoName, pgBackRestCredentialSecretName(c.Name(), repoName))
 	}
+	if len(retiring) > 0 {
+		rendered.holdForeignConfiguration(live, c.Name())
+	}
 	for _, secret := range rendered.secrets {
 		if err := c.Apply(secret); err != nil {
 			return fmt.Errorf("apply pgBackRest credential secret %q: %w", secret.Name, err)
@@ -696,6 +699,20 @@ func migrateRepoSlotPaths(c *controller.Context, live *pgv2.PerconaPGCluster, sl
 		migrating[r.Storage] = true
 	}
 
+	// Slots of repos the live cluster still has, assigned or not: an adopted
+	// cluster can have more repos than the Instance has storages. They are
+	// the last resort for staging, since that would rewrite their path in
+	// place, and repeat the credentials an adopted Secret already sets for
+	// them, which pgBackRest refuses.
+	onLive := [maxPGBackRestRepos]bool{}
+	for _, repo := range live.Spec.Backups.PGBackRest.Repos {
+		for i := range onLive {
+			if repo.Name == pgBackRestRepoName(i) {
+				onLive[i] = true
+			}
+		}
+	}
+
 	global := live.Spec.Backups.PGBackRest.Global
 	for _, s := range storages {
 		if !s.Apply() || migrating[s.Name()] {
@@ -717,9 +734,15 @@ func migrateRepoSlotPaths(c *controller.Context, live *pgv2.PerconaPGCluster, sl
 
 		newSlot := -1
 		for i := 0; i < maxPGBackRestRepos; i++ {
-			if !occupied[i] {
+			if occupied[i] {
+				continue
+			}
+			if !onLive[i] {
 				newSlot = i
 				break
+			}
+			if newSlot == -1 {
+				newSlot = i
 			}
 		}
 		if newSlot == -1 {
@@ -825,6 +848,26 @@ func (r *pgBackRestRepos) hold(live *pgv2.PerconaPGCluster, repoName, secretName
 			r.configuration = append(r.configuration, projection)
 			r.secretNames[secretName] = struct{}{}
 		}
+	}
+}
+
+// holdForeignConfiguration keeps every projection of the live cluster that
+// this provider doesn't render itself. An adopted cluster reads its repos'
+// credentials from one: OpenEverest v1 has a single Secret for all repos,
+// <cluster>-pgbackrest-secrets. Without it pgBackRest refuses every command,
+// for every repo, as long as such a repo is configured.
+func (r *pgBackRestRepos) holdForeignConfiguration(live *pgv2.PerconaPGCluster, clusterName string) {
+	own := make(map[string]struct{}, maxPGBackRestRepos)
+	for i := range maxPGBackRestRepos {
+		own[pgBackRestCredentialSecretName(clusterName, pgBackRestRepoName(i))] = struct{}{}
+	}
+	for _, projection := range live.Spec.Backups.PGBackRest.Configuration {
+		if projection.Secret != nil {
+			if _, ok := own[projection.Secret.Name]; ok {
+				continue
+			}
+		}
+		r.configuration = append(r.configuration, projection)
 	}
 }
 

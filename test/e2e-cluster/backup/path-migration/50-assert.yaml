@@ -1,0 +1,27 @@
+# Migration complete: v1's repo and its credentials are gone.
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: pg-adopt
+  (annotations."openeverest.io/repo-slot-map"): '{"seaweedfs-storage":1}'
+  (annotations."openeverest.io/repo-path-migrations" || ''): ''
+spec:
+  backups:
+    enabled: true
+    pgbackrest:
+      global:
+        (contains(keys(@), 'repo1-path')): false
+        (ends_with("repo2-path", '/seaweedfs-storage')): true
+      (length(repos)): 1
+      (repos[0].name): repo2
+      (length(configuration)): 1
+      (configuration[0].secret.name): pg-adopt-pgbackrest-repo2-creds
+---
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: pg-adopt
+status:
+  phase: Provisioned
+  (conditions[?type == 'Ready'] | [0].status): "True"
+  (conditions[?type == 'Available'] | [0].status): "True"

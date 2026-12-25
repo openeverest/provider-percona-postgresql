@@ -1453,6 +1453,42 @@ func TestMigrateRepoSlotPaths(t *testing.T) {
 		assert.Equal(t, 1, slotMap["aws"])
 	})
 
+	t.Run("does not stage a migration in a repo the live cluster still has", func(t *testing.T) {
+		t.Parallel()
+
+		live := adoptedLiveCluster(true)
+		live.Spec.Backups.PGBackRest.Repos = append(live.Spec.Backups.PGBackRest.Repos, upstreamv1beta1.PGBackRestRepo{Name: "repo2"})
+		in := backupInstance("aws")
+		c := newRepoTestContext(t, in, s3Storage("aws", awsParameters, nil)...)
+		storages, err := c.BackupStorages()
+		require.NoError(t, err)
+		slotMap := repoSlotMap{"aws": 0}
+
+		_, err = migrateRepoSlotPaths(c, live, slotMap, storages)
+
+		require.NoError(t, err)
+		assert.Equal(t, 2, slotMap["aws"], "repo2 is v1's too, so the storage moves to repo3")
+	})
+
+	t.Run("reuses a live repo no storage is assigned to when no other slot is left", func(t *testing.T) {
+		t.Parallel()
+
+		live := adoptedLiveCluster(true)
+		for _, name := range []string{"repo2", "repo3", "repo4"} {
+			live.Spec.Backups.PGBackRest.Repos = append(live.Spec.Backups.PGBackRest.Repos, upstreamv1beta1.PGBackRestRepo{Name: name})
+		}
+		in := backupInstance("aws")
+		c := newRepoTestContext(t, in, s3Storage("aws", awsParameters, nil)...)
+		storages, err := c.BackupStorages()
+		require.NoError(t, err)
+		slotMap := repoSlotMap{"aws": 0}
+
+		_, err = migrateRepoSlotPaths(c, live, slotMap, storages)
+
+		require.NoError(t, err)
+		assert.Equal(t, 1, slotMap["aws"])
+	})
+
 	t.Run("blocks with a BackupConfigError when every slot is already in use", func(t *testing.T) {
 		t.Parallel()
 
@@ -1809,5 +1845,60 @@ func TestApplyBackupSettings(t *testing.T) {
 
 			assert.Equal(t, newImage, approvedCluster.Spec.Backups.PGBackRest.Image)
 		})
+	})
+}
+
+// TestApplyBackupSettings_AdoptedCredentials covers a cluster OpenEverest v1
+// set up: the credentials of all its repos are in one Secret this provider
+// neither names nor renders. pgBackRest needs it for as long as one of v1's
+// repos is configured.
+func TestApplyBackupSettings_AdoptedCredentials(t *testing.T) {
+	t.Parallel()
+
+	const v1Secret = "pg-pgbackrest-secrets"
+	mounted := func(cluster *pgv2.PerconaPGCluster) []string {
+		var names []string
+		for _, projection := range cluster.Spec.Backups.PGBackRest.Configuration {
+			names = append(names, projection.Secret.Name)
+		}
+		return names
+	}
+
+	live := adoptedLiveCluster(true)
+	live.Annotations = nil
+	live.Spec.Backups.PGBackRest.Configuration[0].Secret.Name = v1Secret
+	c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), live)...)
+	cluster := &pgv2.PerconaPGCluster{}
+
+	require.NoError(t, applyBackupSettings(c, cluster, false))
+
+	require.Len(t, cluster.Spec.Backups.PGBackRest.Repos, 2)
+	assert.ElementsMatch(t, []string{v1Secret, "pg-pgbackrest-repo2-creds"}, mounted(cluster))
+
+	reconcile := func(t *testing.T, repo2Ready bool) *pgv2.PerconaPGCluster {
+		t.Helper()
+		next := cluster.DeepCopy()
+		next.ObjectMeta = metav1.ObjectMeta{Name: "pg", Namespace: repoTestNamespace, Annotations: cluster.Annotations}
+		next.Status.PGBackRest = &upstreamv1beta1.PGBackRestStatus{Repos: []upstreamv1beta1.RepoStatus{
+			{Name: "repo1", StanzaCreated: true},
+			{Name: "repo2", StanzaCreated: repo2Ready},
+		}}
+		objs := append(s3Storage("aws", awsParameters, nil), next)
+		if repo2Ready {
+			objs = append(objs, succeededBackup("pg-repo2-full-abcde", "pg", "repo2"))
+		}
+		out := &pgv2.PerconaPGCluster{}
+		require.NoError(t, applyBackupSettings(newRepoTestContext(t, backupInstance("aws"), objs...), out, false))
+		return out
+	}
+
+	t.Run("stays mounted once until repo2 is ready", func(t *testing.T) {
+		t.Parallel()
+		assert.ElementsMatch(t, []string{v1Secret, "pg-pgbackrest-repo2-creds"}, mounted(reconcile(t, false)))
+	})
+
+	t.Run("is unmounted with repo1", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"pg-pgbackrest-repo2-creds"}, mounted(reconcile(t, true)))
 	})
 }
