@@ -805,11 +805,9 @@ func (p *Provider) OperatorBackupType() client.Object {
 	return &pgv2.PerconaPGBackup{}
 }
 
-// pruneUnreferencedStorages removes storages from the Instance spec that have
-// no schedules configured, are not referenced by any existing Backup CR, and
-// are not the storage spec.dataSource depends on. This automatically frees
-// repo slots when a storage is no longer in use. Returns true if the Instance
-// was modified (and patched).
+// pruneUnreferencedStorages frees unused repo slots. A storage is in use if
+// it has PITR enabled, has schedules, or is referenced by a non-deleting
+// Backup or spec.dataSource. It returns true if the Instance was patched.
 func pruneUnreferencedStorages(c *controller.Context) (bool, error) {
 	if c.Instance().Spec.Backup == nil || len(c.Instance().Spec.Backup.Storages) == 0 {
 		return false, nil
@@ -842,14 +840,13 @@ func pruneUnreferencedStorages(c *controller.Context) (bool, error) {
 		}
 	}
 
-	// Filter: keep storages that have schedules, are referenced by backups,
-	// or are what spec.dataSource reads from.
 	var kept []corev1alpha1.InstanceBackupStorage
 	for _, storage := range c.Instance().Spec.Backup.Storages {
 		hasSchedules := len(storage.Schedules) > 0
 		_, hasBackups := referencedStorages[storage.StorageRef.Name]
 		isDataSourceStorage := dataSourceStorage != "" && storage.StorageRef.Name == dataSourceStorage
-		if hasSchedules || hasBackups || isDataSourceStorage {
+		hasPITR := storage.PITR != nil && storage.PITR.Enabled
+		if hasSchedules || hasBackups || isDataSourceStorage || hasPITR {
 			kept = append(kept, storage)
 		}
 	}

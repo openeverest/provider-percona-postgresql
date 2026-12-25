@@ -871,6 +871,67 @@ func TestPruneUnreferencedStorages_NoPruneWhenAllReferenced(t *testing.T) {
 	assert.Len(t, c.Instance().Spec.Backup.Storages, 2)
 }
 
+func TestPruneUnreferencedStorages_PITR(t *testing.T) {
+	t.Parallel()
+
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+
+	for _, tt := range []struct {
+		name         string
+		enabled      bool
+		deleteBackup bool
+	}{
+		{name: "first sync", enabled: true},
+		{name: "last backup deleted", enabled: true, deleteBackup: true},
+		{name: "PITR disabled", enabled: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			in := backupInstance("aws")
+			in.Spec.Backup.Storages[0].PITR = &corev1alpha1.InstanceBackupStoragePITR{Enabled: tt.enabled}
+			original := in.Spec.Backup.DeepCopy()
+			k8s := fake.NewClientBuilder().WithScheme(scheme).WithObjects(in).
+				WithIndex(&backupv1alpha1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
+					return []string{obj.(*backupv1alpha1.Backup).Spec.Origin.InstanceRef.Name}
+				}).Build()
+			c := controller.NewContext(t.Context(), k8s, in, common.ProviderName)
+
+			if tt.deleteBackup {
+				backup := &backupv1alpha1.Backup{
+					ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: in.Namespace},
+					Spec: backupv1alpha1.BackupSpec{
+						Origin: backupv1alpha1.BackupOrigin{
+							Type:        backupv1alpha1.BackupOriginTypeInstance,
+							InstanceRef: &apicommon.ObjectRef{Name: in.Name},
+						},
+						ClassRef:   in.Spec.Backup.ClassRef,
+						StorageRef: in.Spec.Backup.Storages[0].StorageRef,
+					},
+				}
+				require.NoError(t, k8s.Create(t.Context(), backup))
+				pruned, err := pruneUnreferencedStorages(c)
+				require.NoError(t, err)
+				require.False(t, pruned)
+				require.NoError(t, k8s.Delete(t.Context(), backup))
+			}
+
+			pruned, err := pruneUnreferencedStorages(c)
+			require.NoError(t, err)
+			if tt.enabled {
+				assert.False(t, pruned)
+				assert.Equal(t, original, in.Spec.Backup)
+			} else {
+				assert.True(t, pruned)
+				assert.Empty(t, in.Spec.Backup.Storages)
+				assert.False(t, in.Spec.Backup.Enabled)
+			}
+		})
+	}
+}
+
 // TestPruneUnreferencedStorages_KeepsPointInTimeDataSourceStorage is a
 // regression test: a brand-new Instance seeded via spec.dataSource.pointInTime
 // registers the source storage with no schedule and no Backup CR of its own
