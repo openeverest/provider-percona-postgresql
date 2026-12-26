@@ -18,6 +18,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -176,27 +177,19 @@ func (p *Provider) Sync(c *controller.Context) error {
 	engine := c.Instance().Spec.Components[common.ComponentEngine]
 	engineReplicas, ok := componentReplicas(c.Instance(), common.ComponentEngine)
 	if !ok {
-		return fmt.Errorf("instance spec missing %q component replicas", common.ComponentEngine)
+		return fmt.Errorf("instance spec has no %q component; this should be caught by Validate", common.ComponentEngine)
 	}
 	if len(cluster.Spec.InstanceSets) == 0 {
 		cluster.Spec.InstanceSets = pgv2.PGInstanceSets{{Name: "instance1"}}
 	}
-	cluster.Spec.InstanceSets[0].Replicas = &engineReplicas
-	if engine.Resources != nil {
-		cluster.Spec.InstanceSets[0].Resources = *engine.Resources
+	legacySize := legacyStorageSize(live)
+	if !hasEngineStorageSize(engine) {
+		// Legacy path, see legacyEngineStorage: Validate warns as well.
+		l.Info("The Instance sets no engine storage size; keeping the volumes at their current size",
+			"field", "spec.components."+common.ComponentEngine+".storage.size", "size", legacySize.String())
 	}
-	defaultRequestsToLimits(&cluster.Spec.InstanceSets[0].Resources, existingInstanceSetRequests(live), clusterExists)
-	if engine.Storage != nil {
-		if cluster.Spec.InstanceSets[0].DataVolumeClaimSpec.Resources.Requests == nil {
-			cluster.Spec.InstanceSets[0].DataVolumeClaimSpec.Resources.Requests = corev1.ResourceList{}
-		}
-		if !engine.Storage.Size.IsZero() {
-			cluster.Spec.InstanceSets[0].DataVolumeClaimSpec.Resources.Requests[corev1.ResourceStorage] = engine.Storage.Size
-		}
-		if engine.Storage.StorageClass != nil && *engine.Storage.StorageClass != "" {
-			cluster.Spec.InstanceSets[0].DataVolumeClaimSpec.StorageClassName = engine.Storage.StorageClass
-		}
-	}
+	applyEngineSizing(&cluster.Spec.InstanceSets[0], engine, engineReplicas,
+		existingInstanceSetRequests(live), clusterExists, legacySize)
 	if engine.SchedulingPolicy != nil && engine.SchedulingPolicy.Affinity != nil {
 		cluster.Spec.InstanceSets[0].Affinity = engine.SchedulingPolicy.Affinity
 	}
@@ -233,7 +226,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	proxy := c.Instance().Spec.Components[common.ComponentProxy]
 	proxyReplicas, ok := componentReplicas(c.Instance(), common.ComponentProxy)
 	if !ok {
-		return fmt.Errorf("instance spec has invalid %q component; this should be caught by Validate", common.ComponentProxy)
+		return fmt.Errorf("instance spec has no %q component; this should be caught by Validate", common.ComponentProxy)
 	}
 
 	proxyType := proxy.Type
@@ -243,11 +236,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if proxyType != controller.GetComponentType(providerSpec, common.ComponentProxy) {
 		return fmt.Errorf("instance spec has unsupported %q component type %q; only %q is supported", common.ComponentProxy, proxyType, controller.GetComponentType(providerSpec, common.ComponentProxy))
 	}
-	cluster.Spec.Proxy.PGBouncer.Replicas = &proxyReplicas
-	if proxy.Resources != nil {
-		cluster.Spec.Proxy.PGBouncer.Resources = *proxy.Resources
-	}
-	defaultRequestsToLimits(&cluster.Spec.Proxy.PGBouncer.Resources, existingPGBouncerRequests(live), clusterExists)
+	applyProxySizing(cluster.Spec.Proxy.PGBouncer, proxy, proxyReplicas, existingPGBouncerRequests(live), clusterExists)
 	applyProxyScheduling(cluster.Spec.Proxy.PGBouncer, proxy.SchedulingPolicy, c.PodLabels(common.ComponentProxy))
 	if proxy.Image != "" {
 		cluster.Spec.Proxy.PGBouncer.Image = proxy.Image
@@ -437,6 +426,66 @@ func postgresUserSecretName(cluster *pgv2.PerconaPGCluster) string {
 		return name
 	}
 	return cluster.Name + "-pguser-" + defaultUsername
+}
+
+// applyEngineSizing sets the replicas, resources and data volume of the
+// PostgreSQL instance set from the engine component.
+//
+// Absent resources and resources: {} both mean no requests or limits; the
+// requests for limits the Instance sets come from defaultRequestsToLimits.
+// legacySize is the volume size of an Instance that sets none, which only a
+// pre-GA Instance can do (see legacyEngineStorage).
+func applyEngineSizing(
+	set *pgv2.PGInstanceSetSpec, engine corev1alpha1.ComponentSpec, replicas int32,
+	existingRequests corev1.ResourceList, clusterExists bool, legacySize resource.Quantity,
+) {
+	set.Replicas = &replicas
+	if engine.Resources != nil {
+		set.Resources = *engine.Resources
+	}
+	defaultRequestsToLimits(&set.Resources, existingRequests, clusterExists)
+	size := legacySize
+	if hasEngineStorageSize(engine) {
+		size = engine.Storage.Size
+	}
+	set.DataVolumeClaimSpec.Resources.Requests = corev1.ResourceList{corev1.ResourceStorage: size}
+	if engine.Storage != nil && engine.Storage.StorageClass != nil && *engine.Storage.StorageClass != "" {
+		set.DataVolumeClaimSpec.StorageClassName = engine.Storage.StorageClass
+	}
+}
+
+// hasEngineStorageSize reports whether the engine sets its volume size.
+func hasEngineStorageSize(engine corev1alpha1.ComponentSpec) bool {
+	return engine.Storage != nil && !engine.Storage.Size.IsZero()
+}
+
+// legacyStorageSize is the volume size for an Instance that sets none: the
+// size the existing cluster already asks for, so nothing is resized, or the
+// pre-GA fallback for a cluster not created yet (nil, or the empty object
+// getLiveCluster returns). Legacy path, see legacyEngineStorage.
+func legacyStorageSize(existing *pgv2.PerconaPGCluster) resource.Quantity {
+	if existing != nil {
+		for _, set := range existing.Spec.InstanceSets {
+			if size, ok := set.DataVolumeClaimSpec.Resources.Requests[corev1.ResourceStorage]; ok && !size.IsZero() {
+				return size
+			}
+		}
+	}
+	return resource.MustParse(legacyEngineStorage)
+}
+
+// applyProxySizing sets the PGBouncer replicas and resources from the proxy
+// component. As for the engine, absent resources and resources: {} both mean
+// no requests or limits.
+func applyProxySizing(
+	bouncer *pgv2.PGBouncerSpec, proxy corev1alpha1.ComponentSpec, replicas int32,
+	existingRequests corev1.ResourceList, clusterExists bool,
+) {
+	bouncer.Replicas = &replicas
+	if proxy.Resources != nil {
+		bouncer.Resources = *proxy.Resources
+	}
+	defaultRequestsToLimits(&bouncer.Resources, existingRequests, clusterExists)
 }
 
 // defaultRequestsToLimits fills in a request for every limit that has none,

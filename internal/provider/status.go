@@ -34,6 +34,7 @@ import (
 	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -323,7 +324,31 @@ func observeStorage(c *controller.Context, cluster *pgv2.PerconaPGCluster) (stor
 	if cond.Reason != "" {
 		message += " (" + cond.Reason + ")"
 	}
-	return storageState{rejected: message + ". Check that the storage class allows volume expansion and that the size does not shrink."}, nil
+	message += ". Check that the storage class allows volume expansion and that the size does not shrink."
+	if size, ok := provisionedDataSize(pvcs); ok {
+		message += fmt.Sprintf(" To keep the volumes as they are, set spec.components.%s.storage.size to %s.",
+			common.ComponentEngine, size.String())
+	}
+	return storageState{rejected: message}, nil
+}
+
+// provisionedDataSize returns the largest size a PostgreSQL data volume
+// requests now. The API server keeps that size when it refuses a resize, so
+// an Instance that asks for it again changes nothing, and one that asks for
+// less would shrink a volume.
+func provisionedDataSize(pvcs []corev1.PersistentVolumeClaim) (resource.Quantity, bool) {
+	var largest resource.Quantity
+	found := false
+	for i := range pvcs {
+		if pvcs[i].Labels[labelRole] != rolePGData {
+			continue
+		}
+		size, ok := pvcs[i].Spec.Resources.Requests[corev1.ResourceStorage]
+		if ok && (!found || size.Cmp(largest) > 0) {
+			largest, found = size, true
+		}
+	}
+	return largest, found
 }
 
 // dataVolumesDiffer reports whether a PostgreSQL data volume requests another
@@ -598,15 +623,25 @@ func withUpgrade(status controller.Status, cluster *pgv2.PerconaPGCluster, pods 
 		fmt.Sprintf("Rolling out image %s (%d of %d PostgreSQL pods still run %s)", want, len(previous), total, previous[0]))
 }
 
-// componentReplicas returns how many pods the Instance asks for a component,
-// and false when it does not say. Validate requires both components to say,
-// so there is no default to apply.
+// componentReplicas returns how many pods the Instance asks for a component:
+// its replicas, or the component's default when it leaves them unset. It
+// returns false when the Instance has no such component, which Validate
+// rejects for both components.
 func componentReplicas(in *corev1alpha1.Instance, name string) (int32, bool) {
 	component, ok := in.Spec.Components[name]
-	if !ok || component.Replicas == nil {
+	if !ok {
 		return 0, false
 	}
-	return *component.Replicas, true
+	if component.Replicas != nil {
+		return *component.Replicas, true
+	}
+	switch name {
+	case common.ComponentEngine:
+		return defaultEngineReplicas, true
+	case common.ComponentProxy:
+		return defaultProxyReplicas, true
+	}
+	return 0, false
 }
 
 // withDesiredReplicas reports how many pods each component will have once the

@@ -55,7 +55,7 @@ func statusInstanceSpec(changes ...func(*corev1alpha1.InstanceSpec)) corev1alpha
 	spec := corev1alpha1.InstanceSpec{
 		ProviderRef: apicommon.ObjectRef{Name: common.ProviderName},
 		Components: map[string]corev1alpha1.ComponentSpec{
-			common.ComponentEngine: {Replicas: new(int32(3))},
+			common.ComponentEngine: {Replicas: new(int32(3)), Storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")}},
 			common.ComponentProxy:  {Replicas: new(int32(1))},
 		},
 	}
@@ -626,6 +626,34 @@ func TestStatus(t *testing.T) {
 			}},
 		},
 		{
+			// A user who grew the size on a storage class that cannot expand.
+			name: "a resize refused names the size that keeps the volumes",
+			cluster: readyCluster(
+				func(cluster *pgv2.PerconaPGCluster) {
+					cluster.Spec.InstanceSets[0].DataVolumeClaimSpec.Resources.Requests[corev1.ResourceStorage] = resource.MustParse("25Gi")
+				},
+				clusterCondition(upstreamv1beta1.PersistentVolumeResizing, metav1.ConditionFalse, "Forbidden", "One or more volumes cannot be resized")),
+			objs:      append(rolledOut(), dataVolume("a1b2", "1Gi"), dataVolume("c3d4", "1Gi")),
+			message:   "Waiting for the volumes to be resized, which the operator cannot do",
+			available: controller.Available,
+			problems: []controller.Problem{{
+				Reason:  reasonStorageResizeRejected,
+				Message: "To keep the volumes as they are, set spec.components.engine.storage.size to 1Gi.",
+			}},
+		},
+		{
+			// Legacy path: an Instance stored before the size was required
+			// stays Ready, with no problem; Validate warns instead.
+			name: "an Instance with no storage size",
+			spec: []func(*corev1alpha1.InstanceSpec){func(spec *corev1alpha1.InstanceSpec) {
+				spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{Replicas: new(int32(3))}
+			}},
+			cluster:   readyCluster(),
+			objs:      rolledOut(),
+			converged: true,
+			available: controller.Available,
+		},
+		{
 			name:      "the operator still reports a refused resize that was reverted",
 			cluster:   readyCluster(clusterCondition(upstreamv1beta1.PersistentVolumeResizing, metav1.ConditionFalse, "Forbidden", "One or more volumes cannot be resized")),
 			objs:      append(rolledOut(), dataVolume("a1b2", "10Gi"), dataVolume("c3d4", "10Gi")),
@@ -980,6 +1008,18 @@ func TestStatusDesiredReplicas(t *testing.T) {
 			want: []controller.ComponentReplicas{
 				{Component: common.ComponentEngine, Desired: 3},
 				{Component: common.ComponentProxy, Desired: 0},
+			},
+		},
+		{
+			name: "replicas left unset get the defaults",
+			spec: []func(*corev1alpha1.InstanceSpec){func(spec *corev1alpha1.InstanceSpec) {
+				spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{}
+				spec.Components[common.ComponentProxy] = corev1alpha1.ComponentSpec{}
+			}},
+			cluster: readyCluster(),
+			want: []controller.ComponentReplicas{
+				{Component: common.ComponentEngine, Desired: 2},
+				{Component: common.ComponentProxy, Desired: 2},
 			},
 		},
 		{

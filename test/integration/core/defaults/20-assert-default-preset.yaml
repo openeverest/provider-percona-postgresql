@@ -1,0 +1,26 @@
+# The default preset the chart ships: v1's small size, limits only.
+apiVersion: core.openeverest.io/v1alpha1
+kind: ClusterInstancePreset
+metadata:
+  name: pg-small
+spec:
+  providerRef:
+    name: provider-percona-postgresql
+  topology:
+    type: cluster
+  components:
+    engine:
+      replicas: 2
+      resources:
+        limits:
+          cpu: "1"
+          memory: 2Gi
+      storage:
+        size: 25Gi
+    proxy:
+      type: pgbouncer
+      replicas: 2
+      resources:
+        limits:
+          cpu: 200m
+          memory: 128Mi

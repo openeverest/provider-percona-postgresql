@@ -16,6 +16,11 @@
 2. The Provider custom resource "{{ .Values.provider.name }}" has been created.
    Verify it with: kubectl get providers.core.openeverest.io {{ .Values.provider.name }}
 
+{{- if .Values.presets }}
+3. ClusterInstancePresets have been installed.
+   List them with: kubectl get clusterinstancepresets.core.openeverest.io
+{{- end }}
+
 NOTE: Ensure that the following prerequisites are installed in your cluster:
   - OpenEverest CRDs (Instances, Providers)
   - Percona PostgreSQL Operator is installed by this chart as a dependency
