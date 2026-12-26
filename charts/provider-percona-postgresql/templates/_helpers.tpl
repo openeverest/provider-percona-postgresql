@@ -102,3 +102,29 @@ tls.key: {{ $cert.Key | b64enc }}
 ca.crt: {{ $ca.Cert | b64enc }}
 {{- end }}
 {{- end }}
+
+{{/*
+The default preset of each topology, as YAML mapping the topology to the
+metadata.name of its ClusterInstancePreset ('<shortName>-<preset name>'): the
+enabled preset with default: true. Fails when a default preset sets no
+spec.topology.type, since clients match the default on provider and
+topology, and when two presets claim the default for one topology.
+*/}}
+{{- define "provider-percona-postgresql.defaultPresets" -}}
+{{- $defaults := dict }}
+{{- $names := dict }}
+{{- range $preset := .Values.presets }}
+{{- if and $preset.enabled $preset.default }}
+{{- $topology := dig "topology" "type" "" ($preset.spec | default dict) }}
+{{- if not $topology }}
+{{- fail (printf "preset %s is a default preset but sets no spec.topology.type: clients pick the default by provider and topology, so a default preset must name its topology" $preset.name) }}
+{{- end }}
+{{- if hasKey $names $topology }}
+{{- fail (printf "presets %s and %s are both the default for topology %s" (get $names $topology) $preset.name $topology) }}
+{{- end }}
+{{- $_ := set $names $topology $preset.name }}
+{{- $_ := set $defaults $topology (printf "%s-%s" $.Values.provider.shortName $preset.name) }}
+{{- end }}
+{{- end }}
+{{- toYaml $defaults }}
+{{- end }}
