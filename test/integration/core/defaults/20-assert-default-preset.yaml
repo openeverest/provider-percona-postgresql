@@ -3,8 +3,6 @@ apiVersion: core.openeverest.io/v1alpha1
 kind: ClusterInstancePreset
 metadata:
   name: pg-small
-  labels:
-    openeverest.io/default-preset: "true"
 spec:
   providerRef:
     name: provider-percona-postgresql

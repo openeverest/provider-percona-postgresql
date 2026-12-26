@@ -106,12 +106,14 @@ provider:
 
 # -- ClusterInstancePresets to install. Each preset has a 'name', 'enabled'
 # and a 'spec', the full ClusterInstancePresetSpec; its name is prefixed with
-# provider.shortName. 'default: true' labels it
-# openeverest.io/default-preset: "true", which makes it the default for its
-# topology, for clients to pre-select and write into the Instance (spec 015).
+# provider.shortName. 'default: true' makes a preset the default preset for
+# its topology, for clients to pre-select and write into the Instance (spec
+# 015): at most one per topology, and it must set spec.topology.type. It
+# takes effect once the provider names it in the Provider's
+# topologies.<name>.defaultPreset, which needs an OpenEverest core release
+# with that field; until then the chart only checks these rules.
 # Capacity has no server default, so this is where a zero-config Instance gets
-# its sizing. At most one preset per topology may be the default, and it must
-# set spec.topology.type.
+# its sizing.
 # The default preset carries v1's "small" size, and the wizard's pre-filled
 # values must equal it (TestDefaultSourcesAgree).
 presets:

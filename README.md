@@ -180,9 +180,9 @@ On a new cluster, a request left unset is set to its limit; no request may excee
 | `proxy` | `{}` or absent: no requests or limits | not used | `{}` means no policy |
 
 For a sized database without choosing every value, start from the default preset the chart
-installs, `pg-small` (label `openeverest.io/default-preset: "true"`): v1's small size, with 2
-instances of 1 CPU / 2Gi and 25Gi, and 2 pgBouncer pods of 200m / 128Mi, as limits. The wizard
-pre-fills the same values. Change or turn off the presets with the chart's `presets` value.
+installs, `pg-small` (`default: true` in the chart values): v1's small size, with 2 instances
+of 1 CPU / 2Gi and 25Gi, and 2 pgBouncer pods of 200m / 128Mi, as limits. The wizard pre-fills
+the same values. Change or turn off the presets with the chart's `presets` value.
 
 With no `schedulingPolicy`, the operator spreads PostgreSQL pods across nodes and zones
 only when it can (`ScheduleAnyway`), so a minimal Instance also runs on a single node.

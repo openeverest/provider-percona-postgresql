@@ -9,8 +9,7 @@ spec:
     Instance without an engine storage size is rejected, naming the path. A
     minimal Instance that sets only the size gets the shape defaults, 2
     PostgreSQL instances and 2 PgBouncer pods, with no requests or limits.
-    The chart ships the default ClusterInstancePreset with v1's small size,
-    which the wizard and the CLI pre-select.
+    The chart ships the default ClusterInstancePreset with v1's small size.
     The Percona operator is scaled to 0: the test reads only the
     PerconaPGCluster the provider writes.
   catch:
