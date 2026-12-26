@@ -643,7 +643,7 @@ func TestStatus(t *testing.T) {
 		},
 		{
 			// Legacy path: an Instance stored before the size was required
-			// stays Ready, with no problem; Validate warns instead.
+			// stays Ready, with no problem; the runtime reports SpecOutdated.
 			name: "an Instance with no storage size",
 			spec: []func(*corev1alpha1.InstanceSpec){func(spec *corev1alpha1.InstanceSpec) {
 				spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{Replicas: new(int32(3))}
@@ -1052,6 +1052,103 @@ func TestStatusDesiredReplicas(t *testing.T) {
 			got, err := observeStatus(statusContext(t, statusInstanceSpec(tt.spec...), nil, objs...))
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got.DesiredReplicas)
+		})
+	}
+}
+
+// TestStatusStorageSize covers the size the provider reports for the engine's
+// volumes, which the runtime publishes as status.components[].storage.size:
+// the smallest a PostgreSQL data volume has, whether a resize is reported or
+// not.
+func TestStatusStorageSize(t *testing.T) {
+	t.Parallel()
+
+	withCapacity := func(pvc *corev1.PersistentVolumeClaim, size string) *corev1.PersistentVolumeClaim {
+		pvc.Status.Capacity = corev1.ResourceList{corev1.ResourceStorage: resource.MustParse(size)}
+		return pvc
+	}
+	repoVolume := func(size string) *corev1.PersistentVolumeClaim {
+		pvc := dataVolume("repo1", size)
+		pvc.Name = statusTestName + "-repo1"
+		pvc.Labels[labelRole] = "pgbackrest"
+		delete(pvc.Labels, labelInstanceSet)
+		return pvc
+	}
+	resizing := clusterCondition(upstreamv1beta1.PersistentVolumeResizing, metav1.ConditionTrue, "Resizing", "One or more volumes are changing size")
+
+	tests := []struct {
+		name    string
+		cluster *pgv2.PerconaPGCluster
+		volumes []client.Object
+		// want is the reported size, or "" for none.
+		want string
+	}{
+		{
+			name: "PerconaPGCluster object not created yet",
+		},
+		{
+			name:    "no volume yet",
+			cluster: readyCluster(),
+		},
+		{
+			name:    "the capacity of the data volumes",
+			cluster: readyCluster(),
+			volumes: []client.Object{
+				withCapacity(dataVolume("a1b2", "10Gi"), "10Gi"),
+				withCapacity(dataVolume("c3d4", "10Gi"), "10Gi"),
+			},
+			want: "10Gi",
+		},
+		{
+			name:    "the smallest while a resize has grown some volumes",
+			cluster: readyCluster(resizing),
+			volumes: []client.Object{
+				withCapacity(dataVolume("a1b2", "20Gi", corev1.PersistentVolumeClaimFileSystemResizePending), "20Gi"),
+				withCapacity(dataVolume("c3d4", "20Gi", corev1.PersistentVolumeClaimResizing), "10Gi"),
+			},
+			want: "10Gi",
+		},
+		{
+			name:    "the request of a volume whose capacity is not reported yet",
+			cluster: readyCluster(),
+			volumes: []client.Object{dataVolume("a1b2", "25Gi")},
+			want:    "25Gi",
+		},
+		{
+			name:    "the pgBackRest repository volume is not a data volume",
+			cluster: readyCluster(),
+			volumes: []client.Object{
+				withCapacity(dataVolume("a1b2", "10Gi"), "10Gi"),
+				withCapacity(repoVolume("1Gi"), "1Gi"),
+			},
+			want: "10Gi",
+		},
+		{
+			name:    "only a repository volume",
+			cluster: readyCluster(),
+			volumes: []client.Object{withCapacity(repoVolume("1Gi"), "1Gi")},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			objs := append(rolledOut(), tt.volumes...)
+			if tt.cluster != nil {
+				objs = append(objs, tt.cluster)
+			}
+			got, err := observeStatus(statusContext(t, statusInstanceSpec(), nil, objs...))
+			require.NoError(t, err)
+			if tt.want == "" {
+				assert.Empty(t, got.StorageSizes)
+				return
+			}
+			require.Len(t, got.StorageSizes, 1)
+			assert.Equal(t, common.ComponentEngine, got.StorageSizes[0].Component)
+			want := resource.MustParse(tt.want)
+			assert.Equal(t, 0, want.Cmp(got.StorageSizes[0].Size),
+				"size %s, want %s", got.StorageSizes[0].Size.String(), tt.want)
 		})
 	}
 }

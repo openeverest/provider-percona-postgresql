@@ -8,9 +8,10 @@ require (
 	github.com/cert-manager/cert-manager v1.21.1
 	github.com/hashicorp/go-version v1.9.0
 	github.com/openeverest/monitoring-pmm/api v0.0.0-20261110082751-22ff528eb0dc
-	github.com/openeverest/openeverest/v2 v2.0.0-alpha.2
+	github.com/openeverest/openeverest/v2 v2.0.0-dev.2.0.20261225001650-c02a8195d2e4
 	github.com/percona/percona-postgresql-operator/v3 v3.1.1
 	github.com/stretchr/testify v1.12.1
+	helm.sh/helm/v3 v3.22.2
 	k8s.io/api v0.37.4
 	k8s.io/apiextensions-apiserver v0.37.4
 	k8s.io/apimachinery v0.37.4
@@ -162,7 +163,6 @@ require (
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
-	helm.sh/helm/v3 v3.22.2 // indirect
 	k8s.io/apiserver v0.37.4 // indirect
 	k8s.io/client-go v0.37.4 // indirect
 	k8s.io/component-base v0.37.4 // indirect

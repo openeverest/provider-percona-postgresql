@@ -18,7 +18,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -324,11 +323,13 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-// TestValidateLegacyStorageSize pins the legacy path: an Instance stored
-// before the engine storage size was required is not rejected, neither when
-// the runtime checks it at reconcile nor on an update that still sets no
-// size. A new Instance, and an update that removes the size, are.
-func TestValidateLegacyStorageSize(t *testing.T) {
+// TestValidateStorageSizeRequired pins that the engine storage size is
+// required in every case, also for an Instance stored before it was: the
+// runtime ratchets those (openeverest/openeverest#4099), so the provider
+// has no legacy path in Validate. Admission drops an error the old object
+// already had, and the reconciler keeps syncing a generation it already
+// applied, reporting SpecOutdated.
+func TestValidateStorageSizeRequired(t *testing.T) {
 	t.Parallel()
 	v := validationtest.New(t, New(), providerSpecPath)
 
@@ -348,7 +349,6 @@ func TestValidateLegacyStorageSize(t *testing.T) {
 		name    string
 		in, old *corev1alpha1.Instance
 		want    []string
-		warns   bool
 	}{
 		{
 			name: "create without a size",
@@ -356,15 +356,15 @@ func TestValidateLegacyStorageSize(t *testing.T) {
 			want: sizePath,
 		},
 		{
-			name:  "reconcile of a stored Instance without a size",
-			in:    stored(sizeless(validationtest.Load(t, clusterFixture))),
-			warns: true,
+			name: "reconcile of a stored Instance without a size",
+			in:   stored(sizeless(validationtest.Load(t, clusterFixture))),
+			want: sizePath,
 		},
 		{
-			name:  "update of an Instance that had no size",
-			in:    stored(sizeless(validationtest.Load(t, clusterFixture))),
-			old:   stored(sizeless(validationtest.Load(t, clusterFixture))),
-			warns: true,
+			name: "update of an Instance that had no size",
+			in:   stored(sizeless(validationtest.Load(t, clusterFixture))),
+			old:  stored(sizeless(validationtest.Load(t, clusterFixture))),
+			want: sizePath,
 		},
 		{
 			name: "reconcile of a stored Instance with a size",
@@ -386,12 +386,7 @@ func TestValidateLegacyStorageSize(t *testing.T) {
 				got = append(got, err.Field)
 			}
 			assert.Equal(t, tt.want, got, "errors: %v", res.Errors)
-			if tt.warns {
-				require.Len(t, res.Warnings, 1)
-				assert.Contains(t, res.Warnings[0], "spec.components[engine].storage.size is not set")
-			} else {
-				assert.Empty(t, res.Warnings)
-			}
+			assert.Empty(t, res.Warnings)
 		})
 	}
 }

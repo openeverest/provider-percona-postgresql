@@ -24,10 +24,12 @@ const (
 // that set no engine storage size.
 //
 // Legacy path: only an Instance stored before Validate required the size
-// reaches Sync without one. It keeps the size its volumes were created with,
-// so an upgrade resizes nothing, and stays Ready: Validate warns, which the
-// runtime records as a Warning Event, and Sync logs the size to write. Remove
-// it once minUpgradableFrom passes the last pre-GA release.
+// reaches Sync without one, since the runtime keeps syncing a generation it
+// already applied that a newer rule rejects, and reports a SpecOutdated
+// notice (openeverest/openeverest#4099). It keeps the size its volumes were
+// created with, so an upgrade resizes nothing, and stays Ready; Sync logs the
+// size to write. Remove it once minUpgradableFrom passes the last pre-GA
+// release.
 const legacyEngineStorage = "1Gi"
 
 // defaultSpec provides a minimal valid starting point for PerconaPGCluster.

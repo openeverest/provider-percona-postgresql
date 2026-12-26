@@ -39,7 +39,6 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 	componentsPath := field.NewPath("spec", "components")
 
 	var errs field.ErrorList
-	var warnings []string
 	bundle := map[string]string{}
 	if name := controller.EffectiveVersionBundleName(spec, instance); name != "" {
 		resolved, err := controller.ResolveVersionBundle(spec, name)
@@ -58,9 +57,7 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 		if engine.Replicas != nil && *engine.Replicas < 1 {
 			errs = append(errs, field.Invalid(enginePath.Child("replicas"), *engine.Replicas, "must be at least 1"))
 		}
-		sizeErrs, sizeWarnings := validateEngineStorageSize(enginePath.Child("storage", "size"), in, engine)
-		errs = append(errs, sizeErrs...)
-		warnings = append(warnings, sizeWarnings...)
+		errs = append(errs, validateEngineStorageSize(enginePath.Child("storage", "size"), engine)...)
 		errs = append(errs, validateResources(enginePath.Child("resources"), engine.Resources, true)...)
 		errs = append(errs, validateImage(spec, enginePath, common.ComponentEngine, engine, bundle, componentTypePostgreSQL)...)
 		if err := validateEngineConfiguration(engine); err != nil {
@@ -130,7 +127,7 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 
 	errs = append(errs, validateBackupSchedules(instance)...)
 
-	return controller.ValidationResult{Errors: errs, Warnings: warnings}
+	return controller.ValidationResult{Errors: errs}
 }
 
 // validateBackupSchedules checks the schedules of each backup storage:
@@ -200,34 +197,18 @@ func validateBackupSchedules(instance *corev1alpha1.Instance) field.ErrorList {
 // validateEngineStorageSize requires the engine to set its volume size:
 // capacity is never defaulted (spec 015, D-7).
 //
-// Legacy path: an Instance stored before the size was required is not
-// rejected, so that an upgrade stalls nothing and the Instance stays Ready.
-// That is an update of an Instance that had no size, and the runtime's check
-// of the stored Instance at reconcile, which passes no old object but a
-// resourceVersion. Such an Instance gets a warning instead, which the runtime
-// records as a Warning Event at reconcile, and Sync keeps its volumes at
-// their size (legacyStorageSize). Removing a size is still rejected. Remove
-// the path with legacyEngineStorage.
-//
-// TODO: after the core bump (pg#164), drop the reconcile skip and rely on
-// core's reconcile ratchet (openeverest/openeverest#4099), which reports a
-// non-blocking SpecOutdated notice for a stored Instance that fails a newer
-// rule.
-func validateEngineStorageSize(path *field.Path, in controller.ValidationInput, engine corev1alpha1.ComponentSpec) (field.ErrorList, []string) {
+// An Instance stored before the size was required fails this rule too. The
+// runtime keeps syncing the generation it already applied and reports a
+// SpecOutdated notice instead of stalling it (openeverest/openeverest#4099),
+// and Sync keeps its volumes at their size (legacyStorageSize). Admission
+// lets an update through that still sets no size, but the runtime applies
+// it only once the size is set.
+func validateEngineStorageSize(path *field.Path, engine corev1alpha1.ComponentSpec) field.ErrorList {
 	if hasEngineStorageSize(engine) {
-		return nil, nil
-	}
-	legacy := in.Old == nil && in.Instance.ResourceVersion != ""
-	if in.Old != nil {
-		old, ok := in.Old.Spec.Components[common.ComponentEngine]
-		legacy = ok && !hasEngineStorageSize(old)
-	}
-	if legacy {
-		return nil, []string{"StorageSizeRequired: " + path.String() + " is not set: the volumes keep the size they have (" + legacyEngineStorage +
-			" unless it was changed on the cluster). Write that size into the Instance: it has no default, and a new Instance must set it"}
+		return nil
 	}
 	return field.ErrorList{field.Required(path,
-		"set the size of the PostgreSQL data volumes, for example 25Gi; it has no default")}, nil
+		"set the size of the PostgreSQL data volumes, for example 25Gi; it has no default")}
 }
 
 // validateResources checks a component's resources. Absent resources and
