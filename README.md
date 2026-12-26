@@ -163,8 +163,10 @@ Component names are defined by this provider — see [definition/provider.yaml](
 `proxy` is required in the `cluster` topology; use `replicas: 0` to run without pgBouncer.
 PgBouncer drops a server connection that has been silent for about 15 seconds, so after a node is
 lost clients reconnect to the new primary instead of waiting on the old one.
-`components.engine.storage.size` is required: capacity has no default. The rest of the shape
-does: an Instance that leaves `replicas` unset runs 2 PostgreSQL instances and 2 pgBouncer pods.
+`components.engine.storage.size` is required: capacity has no default. `storage.type` defaults
+to `Persistent`, the only type this provider runs, so `storage: {}` is refused. The rest of the
+shape does: an Instance that leaves `replicas` unset runs 2 PostgreSQL instances and 2 pgBouncer
+pods.
 An Instance with no `resources` runs without requests or limits; `resources: {}` is the same.
 When the engine sets `resources`, it must set `limits.memory`; a CPU limit is never required.
 On a new cluster, a request left unset is set to its limit; no request may exceed its limit.
@@ -218,6 +220,8 @@ The connection details Secret is written the first time the database is availabl
 current while a change rolls out.
 
 Each component reports `desiredReplicas`, the pods it will have once the cluster runs the `Instance`'s current spec: `engine` is the number of PostgreSQL instances, and `proxy` the number of PGBouncer pods, `0` without PGBouncer. The provider keeps its pgBackRest repositories in object storage, so there is no repository host pod to count.
+
+The `engine` also reports `storage.size`, the size its PostgreSQL data volumes have: the smallest across the instances, so it trails `spec` while a resize is under way, and it is the size to start from for an Instance created before the size was required. OpenEverest itself records `status.topology.type` and each component's `storage.type`.
 
 A problem makes the `Instance` not `Ready`, with a reason that says what is wrong:
 
