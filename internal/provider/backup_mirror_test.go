@@ -97,6 +97,18 @@ func TestMirrorScheduledBackup(t *testing.T) {
 	require.JSONEq(t, `{"type":"full"}`, string(mirror.Spec.Parameters.Raw))
 }
 
+func TestScheduleNameForTypeSkipsDisabledSchedule(t *testing.T) {
+	t.Parallel()
+
+	backup := backupInstance("aws").Spec.Backup
+	backup.Storages[0].Schedules = []corev1alpha1.InstanceBackupSchedule{
+		{Name: "old-full", Enabled: false, Cron: "0 1 * * *"},
+		{Name: "nightly", Enabled: true, Cron: "0 2 * * *"},
+	}
+
+	assert.Equal(t, "nightly", scheduleNameForType(backup, "aws", "full"))
+}
+
 func TestMirrorSkipsOnDemandBackup(t *testing.T) {
 	t.Parallel()
 
