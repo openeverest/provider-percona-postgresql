@@ -253,8 +253,8 @@ github.com/openeverest/openeverest/v2 v2.0.0-alpha.2/go.mod h1:U/5i3miTVvrnwv/Yg
 github.com/openeverest/provider-sdk v0.5.0 h1:8BLIXNyhF8GXtsT2nMNO2LBuctErETdNNzLEHqIW9tU=
 github.com/openeverest/provider-sdk v0.5.0/go.mod h1:MBCmf73gJvhi/LcMaZGJUsbL1vDJa+GbwuakKgk82Nk=
 github.com/pborman/getopt v0.0.0-20170112200414-7148bc3a4c30/go.mod h1:85jBQOZwpVEaDAr341tbn15RS4fCAsIst0qp7i8ex1o=
-github.com/percona/percona-postgresql-operator/v3 v3.1.1 h1:TcsYvwC81ZC5qnzdfUsqA6fZxfLoLaL+xg7N8cJmEBE=
-github.com/percona/percona-postgresql-operator/v3 v3.1.1/go.mod h1:RH9mumD7AEoZz8mVrfj5c9PwPdCCj4yq8phcrhW99mc=
+github.com/percona/percona-postgresql-operator/v3 v3.1.2 h1:+3k5j7m9HkTtdILC5341vrD+kFpDVzvJVYKORwq6FeQ=
+github.com/percona/percona-postgresql-operator/v3 v3.1.2/go.mod h1:tKqrWsIFV5n/SfIcVgjto5y9ifiEwGaiOIgjzd9ocxM=
 github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=
 github.com/pkg/errors v0.9.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINEl0=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
@@ -355,8 +355,8 @@ golang.org/x/exp v0.0.0-20261009195045-ca0d7ba23607 h1:o259es6R0mYtmCeID0xv+dkp5
 golang.org/x/exp v0.0.0-20261009195045-ca0d7ba23607/go.mod h1:SRjTzy5WcYqRRqquLUvHeeovSwLO0CZ3xcltZNO4Fck=
 golang.org/x/mod v0.43.0 h1:MFuq5J6s35W9D3IjkwyWc9vHh0nENOrt5K8Iof4ofmg=
 golang.org/x/mod v0.43.0/go.mod h1:4ec1JnuyBz5+FIVhg86UsA39YG8BpnrZdJYSNHmGzHY=
-golang.org/x/net v0.64.0 h1:53ifrhEzp+ONK30skBCpjs0ucZyn/eIpWUhqQQjrFNM=
-golang.org/x/net v0.64.0/go.mod h1:gOcQcV4PHo2QhD63hJ2d6hB5KrznRWNqYXmFsfIVSWc=
+golang.org/x/net v0.65.0 h1:NiZK95UyWpPSIeZVsl5H2z+a8qIkbdgqW0FklA2Bpmw=
+golang.org/x/net v0.65.0/go.mod h1:ZX1VKpGHFtZWlJzoohc4zR6CQMLvEsAdDFWxAOLWRwQ=
 golang.org/x/oauth2 v0.37.0 h1:JUlcxA8oAtauLfiH8FX2/FkAWHAdi0QtGCGc+hofE98=
 golang.org/x/oauth2 v0.37.0/go.mod h1:IxwZNxUULJmpBFf9K/9NTMSIfZZuvuTy1gGxhigP/58=
 golang.org/x/sync v0.25.0 h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=
