@@ -85,7 +85,7 @@ The provider chart is published as an OCI artifact to GitHub Container Registry:
 ```bash
 helm install provider-percona-postgresql \
   oci://ghcr.io/openeverest/charts/provider-percona-postgresql \
-  --version 0.8.0 \
+  --version 0.8.1 \
   --namespace everest-system
 ```
 
@@ -118,7 +118,7 @@ Upgrade and uninstall:
 
 ```bash
 helm upgrade provider-percona-postgresql \
-  oci://ghcr.io/openeverest/charts/provider-percona-postgresql --version 0.8.0
+  oci://ghcr.io/openeverest/charts/provider-percona-postgresql --version 0.8.1
 helm uninstall provider-percona-postgresql --namespace everest-system
 ```
 
