@@ -1,0 +1,24 @@
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Backup
+metadata:
+  name: mig-backup
+spec:
+  origin:
+    type: Instance
+    instanceRef:
+      name: mig-pg-cluster
+  classRef:
+    name: pg
+  storageRef:
+    name: test-storage-s3
+---
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGBackup
+metadata:
+  name: mig-backup
+spec:
+  pgCluster: mig-pg-cluster
+  # Resolved from the slot map set by the migration: the on-demand backup
+  # must land on the new slot (repo2), not the retiring one (repo1).
+  repoName: repo2
+

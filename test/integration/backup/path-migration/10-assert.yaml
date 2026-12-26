@@ -1,0 +1,44 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: mig-pg-cluster
+spec:
+  providerRef:
+    name: provider-percona-postgresql
+  backup:
+    enabled: true
+    classRef:
+      name: pg
+    storages:
+    - storageRef:
+        name: test-storage-s3
+      schedules:
+      - name: full
+        enabled: true
+        cron: "0 2 * * *"
+---
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: mig-pg-cluster
+spec:
+  backups:
+    enabled: true
+    pgbackrest:
+      repos:
+        - name: repo1
+          s3:
+            bucket: test-backup-bucket
+            region: us-east-1
+            endpoint: fake
+          schedules:
+            full: "0 2 * * *"
+      global:
+        (starts_with("repo1-path", join('/', ['', 'backups', $namespace, 'mig-pg-cluster', '']))): true
+        (ends_with("repo1-path", '/test-storage-s3')): true
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mig-pg-cluster-pgbackrest-repo1-creds
+

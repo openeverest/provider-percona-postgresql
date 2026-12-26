@@ -153,6 +153,15 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Back
 			}, nil
 		}
 
+		// The repo it has now is dropped once it moved, with the backup.
+		if awaitsRepoSlot(pgCluster, backup.Spec.StorageRef.Name) {
+			return controller.BackupExecutionStatus{
+				State:             backupv1alpha1.BackupStatePending,
+				Message:           fmt.Sprintf("Waiting for storage %q to move to another repo", backup.Spec.StorageRef.Name),
+				OperatorBackupRef: opRef,
+			}, nil
+		}
+
 		// Wait for the cluster to finish initializing (e.g. stanza-create)
 		// before creating the backup. When a new storage is added the operator
 		// needs to initialize the pgBackRest stanza which briefly puts the

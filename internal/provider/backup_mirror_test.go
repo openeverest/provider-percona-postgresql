@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
@@ -1305,6 +1306,267 @@ func liveBackupCluster(slots string) *pgv2.PerconaPGCluster {
 
 const awsParameters = `{"region":"eu-west-1","endpointURL":"https://s3.eu-west-1.amazonaws.com"}`
 
+// adoptedLiveCluster returns a PerconaPGCluster as if a v1 cluster for
+// storage "aws" had just been adopted: repo1 already holds a stale
+// (pre-adoption) path, different from what BackupPathFor computes for "aws"
+// on this Instance ("team-a/backups/everest/pg/pg-uid/aws", see s3Storage
+// and backupInstance), and stanzaCreated reflects whether WAL has actually
+// been archived there (true) or not (false, e.g. a cluster not yet
+// bootstrapped).
+func adoptedLiveCluster(stanzaCreated bool) *pgv2.PerconaPGCluster {
+	cluster := &pgv2.PerconaPGCluster{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "pg",
+			Namespace:   repoTestNamespace,
+			Annotations: map[string]string{repoSlotMapAnnotation: `{"aws":0}`},
+		},
+		Spec: pgv2.PerconaPGClusterSpec{Backups: pgv2.Backups{PGBackRest: pgv2.PGBackRestArchive{
+			Repos: []upstreamv1beta1.PGBackRestRepo{
+				{Name: "repo1", S3: &upstreamv1beta1.RepoS3{Bucket: "v1-bucket", Endpoint: "s3.eu-west-1.amazonaws.com", Region: "eu-west-1"}},
+			},
+			Global: map[string]string{
+				"repo1-path": "/pg-pgbouncer/dbc-uid-123",
+			},
+			Configuration: []corev1.VolumeProjection{
+				{Secret: &corev1.SecretProjection{LocalObjectReference: corev1.LocalObjectReference{Name: "pg-pgbackrest-repo1-creds"}}},
+			},
+		}}},
+	}
+	cluster.Status.PGBackRest = &upstreamv1beta1.PGBackRestStatus{
+		Repos: []upstreamv1beta1.RepoStatus{{Name: "repo1", StanzaCreated: stanzaCreated}},
+	}
+	return cluster
+}
+
+// succeededBackup returns a Succeeded PerconaPGBackup of cluster on repoName,
+// as collectRepoBackups requires to count a repo as having its first backup.
+func succeededBackup(name, cluster, repoName string) *pgv2.PerconaPGBackup {
+	completed := metav1.Now()
+	return &pgv2.PerconaPGBackup{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: repoTestNamespace},
+		Spec:       pgv2.PerconaPGBackupSpec{PGCluster: cluster, RepoName: &repoName},
+		Status:     pgv2.PerconaPGBackupStatus{State: pgv2.BackupSucceeded, CompletedAt: &completed},
+	}
+}
+
+// TestMigrateRepoSlotPaths demonstrates the fix for
+// https://github.com/openeverest/provider-percona-postgresql/issues/173:
+// a live repo whose path has already been archived to (stanzaCreated=true)
+// must never have that path rewritten in place. Instead the storage moves to
+// a free slot, and the old slot is returned as retiring until the new one
+// has its own stanza and first backup.
+func TestMigrateRepoSlotPaths(t *testing.T) {
+	t.Parallel()
+
+	t.Run("starts a migration when the live path differs and archiving is established", func(t *testing.T) {
+		t.Parallel()
+
+		live := adoptedLiveCluster(true)
+		in := backupInstance("aws")
+		c := newRepoTestContext(t, in, s3Storage("aws", awsParameters, nil)...)
+		storages, err := c.BackupStorages()
+		require.NoError(t, err)
+		slotMap := repoSlotMap{"aws": 0}
+
+		retiring, err := migrateRepoSlotPaths(c, live, slotMap, storages)
+
+		require.NoError(t, err)
+		assert.Equal(t, 1, slotMap["aws"], "aws moves to the free slot instead of rewriting repo1's path")
+		require.Len(t, retiring, 1)
+		assert.Equal(t, retiringRepoSlot{Slot: 0, Storage: "aws"}, retiring[0])
+	})
+
+	t.Run("does not migrate when the live path matches", func(t *testing.T) {
+		t.Parallel()
+
+		live := liveBackupCluster(`{"aws":0,"gone":1}`) // repo1-path already matches aws's computed path
+		live.Status.PGBackRest = &upstreamv1beta1.PGBackRestStatus{
+			Repos: []upstreamv1beta1.RepoStatus{{Name: "repo1", StanzaCreated: true}},
+		}
+		in := backupInstance("aws")
+		c := newRepoTestContext(t, in, s3Storage("aws", `{"region":"eu-west-1","endpointURL":"http://s3.eu-west-1.amazonaws.com"}`, nil)...)
+		storages, err := c.BackupStorages()
+		require.NoError(t, err)
+		slotMap := reconcileRepoSlotMap(loadRepoSlotMap(live), in.Spec.Backup.Storages)
+
+		retiring, err := migrateRepoSlotPaths(c, live, slotMap, storages)
+
+		require.NoError(t, err)
+		assert.Empty(t, retiring)
+		assert.Equal(t, 0, slotMap["aws"])
+	})
+
+	t.Run("rewrites the path in place when nothing has archived there yet", func(t *testing.T) {
+		t.Parallel()
+
+		live := adoptedLiveCluster(false) // stanza never created: safe to repoint
+		in := backupInstance("aws")
+		c := newRepoTestContext(t, in, s3Storage("aws", awsParameters, nil)...)
+		storages, err := c.BackupStorages()
+		require.NoError(t, err)
+		slotMap := repoSlotMap{"aws": 0}
+
+		retiring, err := migrateRepoSlotPaths(c, live, slotMap, storages)
+
+		require.NoError(t, err)
+		assert.Empty(t, retiring)
+		assert.Equal(t, 0, slotMap["aws"], "no established archiving to protect, so the slot is reused directly")
+	})
+
+	t.Run("keeps retiring a slot whose replacement is not ready yet", func(t *testing.T) {
+		t.Parallel()
+
+		live := adoptedLiveCluster(true)
+		live.Annotations[repoSlotMapAnnotation] = `{"aws":1}`
+		live.Annotations[repoPathMigrationAnnotation] = `[{"slot":0,"storage":"aws"}]`
+		live.Status.PGBackRest.Repos = append(live.Status.PGBackRest.Repos, upstreamv1beta1.RepoStatus{Name: "repo2", StanzaCreated: false})
+		in := backupInstance("aws")
+		c := newRepoTestContext(t, in, s3Storage("aws", awsParameters, nil)...)
+		storages, err := c.BackupStorages()
+		require.NoError(t, err)
+		slotMap := repoSlotMap{"aws": 1}
+
+		retiring, err := migrateRepoSlotPaths(c, live, slotMap, storages)
+
+		require.NoError(t, err)
+		require.Len(t, retiring, 1, "repo2 has no stanza yet, so repo1 keeps being held")
+		assert.Equal(t, retiringRepoSlot{Slot: 0, Storage: "aws"}, retiring[0])
+	})
+
+	t.Run("completes a migration once the new slot has its stanza and first backup", func(t *testing.T) {
+		t.Parallel()
+
+		live := adoptedLiveCluster(true)
+		live.Annotations[repoSlotMapAnnotation] = `{"aws":1}`
+		live.Annotations[repoPathMigrationAnnotation] = `[{"slot":0,"storage":"aws"}]`
+		live.Status.PGBackRest.Repos = append(live.Status.PGBackRest.Repos, upstreamv1beta1.RepoStatus{Name: "repo2", StanzaCreated: true})
+		in := backupInstance("aws")
+		objs := append(s3Storage("aws", awsParameters, nil), succeededBackup("pg-repo2-full-abcde", "pg", "repo2"))
+		c := newRepoTestContext(t, in, objs...)
+		storages, err := c.BackupStorages()
+		require.NoError(t, err)
+		slotMap := repoSlotMap{"aws": 1}
+
+		retiring, err := migrateRepoSlotPaths(c, live, slotMap, storages)
+
+		require.NoError(t, err)
+		assert.Empty(t, retiring, "repo2 has its stanza and first backup, so repo1 is no longer held")
+		assert.Equal(t, 1, slotMap["aws"])
+	})
+
+	t.Run("does not stage a migration in a repo the live cluster still has", func(t *testing.T) {
+		t.Parallel()
+
+		live := adoptedLiveCluster(true)
+		live.Spec.Backups.PGBackRest.Repos = append(live.Spec.Backups.PGBackRest.Repos, upstreamv1beta1.PGBackRestRepo{Name: "repo2"})
+		in := backupInstance("aws")
+		c := newRepoTestContext(t, in, s3Storage("aws", awsParameters, nil)...)
+		storages, err := c.BackupStorages()
+		require.NoError(t, err)
+		slotMap := repoSlotMap{"aws": 0}
+
+		_, err = migrateRepoSlotPaths(c, live, slotMap, storages)
+
+		require.NoError(t, err)
+		assert.Equal(t, 2, slotMap["aws"], "repo2 is v1's too, so the storage moves to repo3")
+	})
+
+	t.Run("waits for a live repo no storage is assigned to when no other slot is left", func(t *testing.T) {
+		t.Parallel()
+
+		live := adoptedLiveCluster(true)
+		for _, name := range []string{"repo2", "repo3", "repo4"} {
+			live.Spec.Backups.PGBackRest.Repos = append(live.Spec.Backups.PGBackRest.Repos, upstreamv1beta1.PGBackRestRepo{Name: name})
+		}
+		in := backupInstance("aws")
+		c := newRepoTestContext(t, in, s3Storage("aws", awsParameters, nil)...)
+		storages, err := c.BackupStorages()
+		require.NoError(t, err)
+		slotMap := repoSlotMap{"aws": 0}
+
+		retiring, err := migrateRepoSlotPaths(c, live, slotMap, storages)
+
+		require.NoError(t, err)
+		assert.Equal(t, 0, slotMap["aws"], "repo2..repo4 are dropped first")
+		assert.Equal(t, []retiringRepoSlot{{Slot: 0, Storage: "aws"}}, retiring)
+	})
+
+	t.Run("blocks with a BackupConfigError when every slot is already in use", func(t *testing.T) {
+		t.Parallel()
+
+		live := adoptedLiveCluster(true)
+		live.Annotations[repoSlotMapAnnotation] = `{"aws":0,"s2":1,"s3":2,"s4":3}`
+		in := backupInstance("aws", "s2", "s3", "s4")
+		c := newRepoTestContext(t, in, s3Storage("aws", awsParameters, nil)...)
+		storages, err := c.BackupStorages()
+		require.NoError(t, err)
+		slotMap := repoSlotMap{"aws": 0, "s2": 1, "s3": 2, "s4": 3}
+
+		_, err = migrateRepoSlotPaths(c, live, slotMap, storages)
+
+		require.Error(t, err)
+		cfgErr := controller.AsBackupConfigError(err)
+		require.NotNil(t, cfgErr)
+		assert.Equal(t, "RepoSlotMigrationBlocked", cfgErr.Reason)
+		assert.Equal(t, 0, slotMap["aws"], "slotMap is left untouched when the migration cannot be staged")
+	})
+}
+
+// TestApplyBackupSettings_RepoPathMigration is the end-to-end version of
+// TestMigrateRepoSlotPaths: it exercises applyBackupSettings directly, as
+// Sync does, across the two reconciles that take a storage from an adopted
+// v1 path to its v2 one without ever rewriting a live, archiving repo's path
+// in place.
+func TestApplyBackupSettings_RepoPathMigration(t *testing.T) {
+	t.Parallel()
+
+	live := adoptedLiveCluster(true)
+	repo1Secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "pg-pgbackrest-repo1-creds", Namespace: repoTestNamespace}}
+	c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), live, repo1Secret)...)
+	cluster := &pgv2.PerconaPGCluster{}
+
+	require.NoError(t, applyBackupSettings(c, cluster, false))
+
+	// repo1 (aws's old, already-archiving slot) must be held exactly as the
+	// live cluster has it, not repointed at the new path.
+	require.Len(t, cluster.Spec.Backups.PGBackRest.Repos, 2)
+	assert.Equal(t, "/pg-pgbouncer/dbc-uid-123", cluster.Spec.Backups.PGBackRest.Global["repo1-path"])
+	// aws itself now renders on the new, free slot (repo2).
+	assert.Equal(t, "/team-a/backups/everest/pg/pg-uid/aws", cluster.Spec.Backups.PGBackRest.Global["repo2-path"])
+	assert.Equal(t, `{"aws":1}`, cluster.Annotations[repoSlotMapAnnotation])
+	assert.JSONEq(t, `[{"slot":0,"storage":"aws"}]`, cluster.Annotations[repoPathMigrationAnnotation])
+	// repo1's credentials Secret must survive: it is still held.
+	require.NoError(t, c.Get(&corev1.Secret{}, "pg-pgbackrest-repo1-creds"))
+	require.NoError(t, c.Get(&corev1.Secret{}, "pg-pgbackrest-repo2-creds"))
+
+	t.Run("cuts over once repo2 has its stanza and first backup", func(t *testing.T) {
+		live2 := cluster.DeepCopy()
+		live2.ObjectMeta = metav1.ObjectMeta{Name: "pg", Namespace: repoTestNamespace, Annotations: cluster.Annotations}
+		live2.Status.PGBackRest = &upstreamv1beta1.PGBackRestStatus{
+			Repos: []upstreamv1beta1.RepoStatus{
+				{Name: "repo1", StanzaCreated: true},
+				{Name: "repo2", StanzaCreated: true},
+			},
+		}
+		repo2Secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "pg-pgbackrest-repo2-creds", Namespace: repoTestNamespace}}
+		c2 := newRepoTestContext(t, backupInstance("aws"),
+			append(s3Storage("aws", awsParameters, nil), live2, repo2Secret, succeededBackup("pg-repo2-full-abcde", "pg", "repo2"))...)
+		cluster2 := &pgv2.PerconaPGCluster{}
+
+		require.NoError(t, applyBackupSettings(c2, cluster2, false))
+
+		require.Len(t, cluster2.Spec.Backups.PGBackRest.Repos, 1)
+		assert.Equal(t, "repo2", cluster2.Spec.Backups.PGBackRest.Repos[0].Name)
+		assert.Equal(t, "/team-a/backups/everest/pg/pg-uid/aws", cluster2.Spec.Backups.PGBackRest.Global["repo2-path"])
+		assert.NotContains(t, cluster2.Spec.Backups.PGBackRest.Global, "repo1-path")
+		assert.Equal(t, `{"aws":1}`, cluster2.Annotations[repoSlotMapAnnotation])
+		assert.NotContains(t, cluster2.Annotations, repoPathMigrationAnnotation)
+		// repo1's credentials Secret is no longer mounted anywhere, so it's cleaned up.
+		require.NoError(t, c2.Get(&corev1.Secret{}, "pg-pgbackrest-repo2-creds"))
+		assert.True(t, apierrors.IsNotFound(c2.Get(&corev1.Secret{}, "pg-pgbackrest-repo1-creds")))
+	})
+}
+
 func TestBuildPGBackRestRepos(t *testing.T) {
 	t.Parallel()
 
@@ -1586,4 +1848,425 @@ func TestApplyBackupSettings(t *testing.T) {
 			assert.Equal(t, newImage, approvedCluster.Spec.Backups.PGBackRest.Image)
 		})
 	})
+}
+
+// TestApplyBackupSettings_AdoptedCredentials covers a cluster OpenEverest v1
+// set up: the credentials of all its repos are in one Secret this provider
+// neither names nor renders. pgBackRest needs it for as long as one of v1's
+// repos is configured.
+func TestApplyBackupSettings_AdoptedCredentials(t *testing.T) {
+	t.Parallel()
+
+	const v1Secret = "pg-pgbackrest-secrets"
+	mounted := func(cluster *pgv2.PerconaPGCluster) []string {
+		var names []string
+		for _, projection := range cluster.Spec.Backups.PGBackRest.Configuration {
+			names = append(names, projection.Secret.Name)
+		}
+		return names
+	}
+
+	live := adoptedLiveCluster(true)
+	live.Annotations = nil
+	live.Spec.Backups.PGBackRest.Configuration[0].Secret.Name = v1Secret
+	c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), live)...)
+	cluster := &pgv2.PerconaPGCluster{}
+
+	require.NoError(t, applyBackupSettings(c, cluster, false))
+
+	require.Len(t, cluster.Spec.Backups.PGBackRest.Repos, 2)
+	assert.ElementsMatch(t, []string{v1Secret, "pg-pgbackrest-repo2-creds"}, mounted(cluster))
+
+	reconcile := func(t *testing.T, repo2Ready bool) *pgv2.PerconaPGCluster {
+		t.Helper()
+		next := cluster.DeepCopy()
+		next.ObjectMeta = metav1.ObjectMeta{Name: "pg", Namespace: repoTestNamespace, Annotations: cluster.Annotations}
+		next.Status.PGBackRest = &upstreamv1beta1.PGBackRestStatus{Repos: []upstreamv1beta1.RepoStatus{
+			{Name: "repo1", StanzaCreated: true},
+			{Name: "repo2", StanzaCreated: repo2Ready},
+		}}
+		objs := append(s3Storage("aws", awsParameters, nil), next)
+		if repo2Ready {
+			objs = append(objs, succeededBackup("pg-repo2-full-abcde", "pg", "repo2"))
+		}
+		out := &pgv2.PerconaPGCluster{}
+		require.NoError(t, applyBackupSettings(newRepoTestContext(t, backupInstance("aws"), objs...), out, false))
+		return out
+	}
+
+	t.Run("stays mounted once until repo2 is ready", func(t *testing.T) {
+		t.Parallel()
+		assert.ElementsMatch(t, []string{v1Secret, "pg-pgbackrest-repo2-creds"}, mounted(reconcile(t, false)))
+	})
+
+	t.Run("is unmounted with repo1", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"pg-pgbackrest-repo2-creds"}, mounted(reconcile(t, true)))
+	})
+}
+
+// migratingLiveCluster returns adoptedLiveCluster with aws's move from repo1
+// to repo2 under way. repo2Ready says whether repo2 has its stanza.
+func migratingLiveCluster(repo2Ready bool) *pgv2.PerconaPGCluster {
+	live := adoptedLiveCluster(true)
+	live.Annotations = map[string]string{
+		repoSlotMapAnnotation:       `{"aws":1}`,
+		repoPathMigrationAnnotation: `[{"slot":0,"storage":"aws"}]`,
+	}
+	pgBackRest := &live.Spec.Backups.PGBackRest
+	pgBackRest.Repos = append(pgBackRest.Repos, upstreamv1beta1.PGBackRestRepo{
+		Name: "repo2", S3: &upstreamv1beta1.RepoS3{Bucket: "backups", Endpoint: "s3.eu-west-1.amazonaws.com", Region: "eu-west-1"},
+	})
+	pgBackRest.Global["repo2-path"] = "/team-a/backups/everest/pg/pg-uid/aws"
+	live.Status.PGBackRest.Repos = append(live.Status.PGBackRest.Repos, upstreamv1beta1.RepoStatus{Name: "repo2", StanzaCreated: repo2Ready})
+	return live
+}
+
+func repoNames(cluster *pgv2.PerconaPGCluster) []string {
+	var names []string
+	for _, repo := range cluster.Spec.Backups.PGBackRest.Repos {
+		names = append(names, repo.Name)
+	}
+	return names
+}
+
+// A backup configuration error in the middle of a migration must not make the
+// provider forget it: the next good reconcile would drop repo1 at once.
+func TestKeepBackupSettings_KeepsMigration(t *testing.T) {
+	t.Parallel()
+
+	live := migratingLiveCluster(false)
+	kept := &pgv2.PerconaPGCluster{ObjectMeta: metav1.ObjectMeta{Name: "pg", Namespace: repoTestNamespace}}
+	keepBackupSettings(kept, live)
+	kept.Status = live.Status
+
+	c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), kept)...)
+	cluster := &pgv2.PerconaPGCluster{}
+	require.NoError(t, applyBackupSettings(c, cluster, false))
+
+	assert.ElementsMatch(t, []string{"repo1", "repo2"}, repoNames(cluster), "repo2 isn't ready, so repo1 stays")
+	assert.Equal(t, "/pg-pgbouncer/dbc-uid-123", cluster.Spec.Backups.PGBackRest.Global["repo1-path"])
+}
+
+func TestApplyBackupSettings_StorageAddedDuringMigration(t *testing.T) {
+	t.Parallel()
+
+	t.Run("does not get the retiring slot", func(t *testing.T) {
+		t.Parallel()
+
+		in := backupInstance("aws", "new")
+		objs := append(s3Storage("aws", awsParameters, nil), s3Storage("new", awsParameters, nil)...)
+		live := migratingLiveCluster(false)
+		c := newRepoTestContext(t, in, append(objs, live)...)
+		cluster := &pgv2.PerconaPGCluster{}
+
+		// What an on-demand backup to the new storage resolves to before the
+		// slot map has it: repo1 would put it in v1's repo.
+		repoName, found := storageNameToRepoName(c, "new", live)
+		assert.True(t, found)
+		assert.Equal(t, "repo3", repoName)
+
+		require.NoError(t, applyBackupSettings(c, cluster, false))
+
+		assert.ElementsMatch(t, []string{"repo1", "repo2", "repo3"}, repoNames(cluster))
+		assert.Equal(t, "/pg-pgbouncer/dbc-uid-123", cluster.Spec.Backups.PGBackRest.Global["repo1-path"])
+		assert.JSONEq(t, `{"aws":1,"new":2}`, cluster.Annotations[repoSlotMapAnnotation])
+		assert.JSONEq(t, `[{"slot":0,"storage":"aws"}]`, cluster.Annotations[repoPathMigrationAnnotation])
+	})
+
+	t.Run("gets it once the migration completes and no other slot is free", func(t *testing.T) {
+		t.Parallel()
+
+		in := backupInstance("aws", "b", "c", "new")
+		live := migratingLiveCluster(true)
+		live.Annotations[repoSlotMapAnnotation] = `{"aws":1,"b":2,"c":3}`
+		objs := []client.Object{live, succeededBackup("pg-repo2-full-abcde", "pg", "repo2")}
+		for _, name := range []string{"aws", "b", "c", "new"} {
+			objs = append(objs, s3Storage(name, awsParameters, nil)...)
+		}
+		c := newRepoTestContext(t, in, objs...)
+		cluster := &pgv2.PerconaPGCluster{}
+
+		// repo1 has to go first: giving "new" its slot at once would rewrite
+		// its path in place.
+		require.NoError(t, applyBackupSettings(c, cluster, false))
+		assert.ElementsMatch(t, []string{"repo2", "repo3", "repo4"}, repoNames(cluster))
+		assert.JSONEq(t, `{"aws":1,"b":2,"c":3}`, cluster.Annotations[repoSlotMapAnnotation])
+		assert.NotContains(t, cluster.Annotations, repoPathMigrationAnnotation)
+
+		// Applied, but the operator hasn't dropped repo1 yet.
+		live.Annotations = cluster.Annotations
+		live.Spec = cluster.Spec
+		require.NoError(t, c.Client().Update(c.Context(), live))
+		cluster = &pgv2.PerconaPGCluster{}
+		require.NoError(t, applyBackupSettings(c, cluster, false))
+		assert.ElementsMatch(t, []string{"repo2", "repo3", "repo4"}, repoNames(cluster))
+
+		live.Status.PGBackRest.Repos = live.Status.PGBackRest.Repos[1:]
+		require.NoError(t, c.Client().Update(c.Context(), live))
+		cluster = &pgv2.PerconaPGCluster{}
+		require.NoError(t, applyBackupSettings(c, cluster, false))
+		assert.ElementsMatch(t, []string{"repo1", "repo2", "repo3", "repo4"}, repoNames(cluster))
+		assert.JSONEq(t, `{"aws":1,"b":2,"c":3,"new":0}`, cluster.Annotations[repoSlotMapAnnotation])
+	})
+}
+
+// OpenEverest v1 keeps the credentials of all repos in one Secret, so no v1
+// repo's slot can be reused while the Secret is still mounted: pgBackRest
+// refuses an option that is set twice.
+func TestApplyBackupSettings_AdoptedSharedCredentials(t *testing.T) {
+	t.Parallel()
+
+	const v1Secret = "pg-pgbackrest-secrets"
+	projection := func(name string) corev1.VolumeProjection {
+		return corev1.VolumeProjection{Secret: &corev1.SecretProjection{LocalObjectReference: corev1.LocalObjectReference{Name: name}}}
+	}
+	v1Cluster := func(repos ...string) *pgv2.PerconaPGCluster {
+		live := adoptedLiveCluster(true)
+		live.Annotations = nil
+		pgBackRest := &live.Spec.Backups.PGBackRest
+		pgBackRest.Configuration = []corev1.VolumeProjection{projection(v1Secret)}
+		for _, name := range repos {
+			pgBackRest.Repos = append(pgBackRest.Repos, upstreamv1beta1.PGBackRestRepo{Name: name, S3: pgBackRest.Repos[0].S3})
+			pgBackRest.Global[name+"-path"] = "/pg-pgbouncer/" + name
+			live.Status.PGBackRest.Repos = append(live.Status.PGBackRest.Repos, upstreamv1beta1.RepoStatus{Name: name, StanzaCreated: true})
+		}
+		return live
+	}
+	// midMigration is v1Cluster("repo2") after a and b moved to repo3 and repo4.
+	midMigration := func() *pgv2.PerconaPGCluster {
+		live := v1Cluster("repo2", "repo3", "repo4")
+		live.Annotations = map[string]string{
+			repoSlotMapAnnotation:       `{"a":2,"b":3}`,
+			repoPathMigrationAnnotation: `[{"slot":0,"storage":"a"},{"slot":1,"storage":"b"}]`,
+		}
+		pgBackRest := &live.Spec.Backups.PGBackRest
+		pgBackRest.Global["repo3-path"] = "/team-a/backups/everest/pg/pg-uid/a"
+		pgBackRest.Global["repo4-path"] = "/team-a/backups/everest/pg/pg-uid/b"
+		pgBackRest.Configuration = append(pgBackRest.Configuration, projection("pg-pgbackrest-repo3-creds"), projection("pg-pgbackrest-repo4-creds"))
+		return live
+	}
+	storages := func(names ...string) []client.Object {
+		var objs []client.Object
+		for _, name := range names {
+			objs = append(objs, s3Storage(name, awsParameters, nil)...)
+		}
+		return objs
+	}
+
+	t.Run("moves every storage", func(t *testing.T) {
+		t.Parallel()
+
+		cluster := &pgv2.PerconaPGCluster{}
+		c := newRepoTestContext(t, backupInstance("a", "b"), append(storages("a", "b"), v1Cluster("repo2"))...)
+		require.NoError(t, applyBackupSettings(c, cluster, false))
+
+		assert.ElementsMatch(t, []string{"repo1", "repo2", "repo3", "repo4"}, repoNames(cluster))
+		assert.JSONEq(t, `{"a":2,"b":3}`, cluster.Annotations[repoSlotMapAnnotation])
+	})
+
+	t.Run("no v1 repo's slot is free until all storages moved", func(t *testing.T) {
+		t.Parallel()
+
+		objs := append(storages("a", "b", "c"), midMigration(), succeededBackup("pg-repo3-full", "pg", "repo3"))
+		c := newRepoTestContext(t, backupInstance("a", "b", "c"), objs...)
+		err := applyBackupSettings(c, &pgv2.PerconaPGCluster{}, false)
+
+		cfgErr := controller.AsBackupConfigError(err)
+		require.NotNil(t, cfgErr, "got %v", err)
+		assert.Equal(t, "SlotAssignmentFailed", cfgErr.Reason)
+	})
+
+	t.Run("v1's repos and Secret go together", func(t *testing.T) {
+		t.Parallel()
+
+		objs := append(storages("a", "b"), midMigration(),
+			succeededBackup("pg-repo3-full", "pg", "repo3"), succeededBackup("pg-repo4-full", "pg", "repo4"))
+		cluster := &pgv2.PerconaPGCluster{}
+		require.NoError(t, applyBackupSettings(newRepoTestContext(t, backupInstance("a", "b"), objs...), cluster, false))
+
+		assert.ElementsMatch(t, []string{"repo3", "repo4"}, repoNames(cluster))
+		assert.NotContains(t, cluster.Spec.Backups.PGBackRest.Configuration, projection(v1Secret))
+		assert.NotContains(t, cluster.Annotations, repoPathMigrationAnnotation)
+	})
+
+	// v1's Secret, in the format OpenEverest v1 writes.
+	v1Credentials := func(conf string) *corev1.Secret {
+		return &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: v1Secret, Namespace: repoTestNamespace},
+			Data:       map[string][]byte{"s3.conf": []byte(conf)},
+		}
+	}
+	const v1Conf = `[global]
+repo1-s3-key        = key1
+repo1-s3-key-secret = secret1
+repo2-s3-key        = key2
+repo2-s3-key-secret = secret2
+repo3-s3-key        = key3
+repo3-s3-key-secret = secret3
+`
+
+	t.Run("does not stage a storage in a v1 repo's slot", func(t *testing.T) {
+		t.Parallel()
+
+		c := newRepoTestContext(t, backupInstance("a", "b"), append(storages("a", "b"), v1Cluster("repo2", "repo3"), v1Credentials(v1Conf))...)
+		cluster := &pgv2.PerconaPGCluster{}
+		require.NoError(t, applyBackupSettings(c, cluster, false))
+
+		// repo3 has no storage, so it goes first and b takes its slot later.
+		assert.ElementsMatch(t, []string{"repo1", "repo2", "repo4"}, repoNames(cluster))
+		assert.JSONEq(t, `{"a":3,"b":1}`, cluster.Annotations[repoSlotMapAnnotation])
+	})
+
+	t.Run("moves storages in turns when there is one free slot", func(t *testing.T) {
+		t.Parallel()
+
+		v1Paths := map[string]string{"repo1": "/pg-pgbouncer/dbc-uid-123", "repo2": "/pg-pgbouncer/repo2", "repo3": "/pg-pgbouncer/repo3"}
+		live := v1Cluster("repo2", "repo3")
+		objs := append(storages("a", "b", "c"), live, v1Credentials(v1Conf))
+		// v1's own backups must not count for a storage that gets the slot later.
+		for repo, path := range v1Paths {
+			b := succeededBackup("v1-"+repo, "pg", repo)
+			b.Status.Destination = "s3://v1-bucket" + path
+			objs = append(objs, b)
+		}
+		c := newRepoTestContext(t, backupInstance("a", "b", "c"), objs...)
+
+		// reconcile applies one pass and does what the operator does after it.
+		reconcile := func() *pgv2.PerconaPGCluster {
+			t.Helper()
+			cluster := &pgv2.PerconaPGCluster{}
+			require.NoError(t, applyBackupSettings(c, cluster, false))
+
+			// An archiving repo must never get another path.
+			for repo, path := range live.Spec.Backups.PGBackRest.Global {
+				if next, ok := cluster.Spec.Backups.PGBackRest.Global[repo]; ok && strings.HasSuffix(repo, "-path") {
+					assert.Equal(t, path, next, repo)
+				}
+			}
+			// Every repo has its credentials exactly once.
+			var want []corev1.VolumeProjection
+			for _, repo := range repoNames(cluster) {
+				want = append(want, projection("pg-pgbackrest-"+repo+"-creds"))
+			}
+			assert.ElementsMatch(t, want, cluster.Spec.Backups.PGBackRest.Configuration)
+
+			live.Annotations = cluster.Annotations
+			live.Spec = cluster.Spec
+			live.Status.PGBackRest.Repos = nil
+			for _, repo := range repoNames(cluster) {
+				live.Status.PGBackRest.Repos = append(live.Status.PGBackRest.Repos, upstreamv1beta1.RepoStatus{Name: repo, StanzaCreated: true})
+			}
+			require.NoError(t, c.Client().Update(c.Context(), live))
+			return cluster
+		}
+		backUp := func(repo string) {
+			t.Helper()
+			b := succeededBackup("new-"+repo, "pg", repo)
+			b.Status.Destination = "s3://backups" + live.Spec.Backups.PGBackRest.Global[repo+"-path"]
+			require.NoError(t, c.Client().Create(c.Context(), b))
+		}
+		slots := func(cluster *pgv2.PerconaPGCluster) string { return cluster.Annotations[repoSlotMapAnnotation] }
+
+		cluster := reconcile()
+		assert.JSONEq(t, `{"a":3,"b":1,"c":2}`, slots(cluster))
+		assert.ElementsMatch(t, []string{"repo1", "repo2", "repo3", "repo4"}, repoNames(cluster))
+		for repo, path := range v1Paths {
+			assert.Equal(t, path, cluster.Spec.Backups.PGBackRest.Global[repo+"-path"])
+		}
+		creds := &corev1.Secret{}
+		require.NoError(t, c.Get(creds, "pg-pgbackrest-repo2-creds"))
+		assert.Equal(t, "[global]\nrepo2-s3-key        = key2\nrepo2-s3-key-secret = secret2\n", creds.StringData["repo2-s3-credentials.conf"])
+		assert.False(t, awaitsRepoSlot(cluster, "a"))
+		assert.True(t, awaitsRepoSlot(cluster, "b"))
+		assert.True(t, awaitsRepoSlot(cluster, "c"))
+
+		assert.JSONEq(t, `{"a":3,"b":1,"c":2}`, slots(reconcile()), "nothing moves before a has a backup")
+
+		backUp("repo4")
+		assert.ElementsMatch(t, []string{"repo2", "repo3", "repo4"}, repoNames(reconcile()))
+		cluster = reconcile()
+		assert.JSONEq(t, `{"a":3,"b":0,"c":2}`, slots(cluster))
+		assert.False(t, awaitsRepoSlot(cluster, "b"))
+		assert.JSONEq(t, `{"a":3,"b":0,"c":2}`, slots(reconcile()), "v1's backup on repo1 is not b's")
+
+		backUp("repo1")
+		assert.ElementsMatch(t, []string{"repo1", "repo3", "repo4"}, repoNames(reconcile()))
+		assert.JSONEq(t, `{"a":3,"b":0,"c":1}`, slots(reconcile()))
+
+		backUp("repo2")
+		cluster = reconcile()
+		assert.ElementsMatch(t, []string{"repo1", "repo2", "repo4"}, repoNames(cluster))
+		assert.NotContains(t, cluster.Annotations, repoPathMigrationAnnotation)
+	})
+
+	t.Run("a new storage doesn't take the only free slot", func(t *testing.T) {
+		t.Parallel()
+
+		c := newRepoTestContext(t, backupInstance("a", "b", "c", "new"), append(storages("a", "b", "c", "new"), v1Cluster("repo2", "repo3"), v1Credentials(v1Conf))...)
+		cluster := &pgv2.PerconaPGCluster{}
+		require.NoError(t, applyBackupSettings(c, cluster, false))
+		assert.JSONEq(t, `{"a":3,"b":1,"c":2}`, cluster.Annotations[repoSlotMapAnnotation])
+	})
+
+	for name, conf := range map[string]string{
+		"an option of no repo": v1Conf + "log-level-console=info\n",
+		"another section":      v1Conf + "[db]\nrepo1-s3-key=x\n",
+		"no credentials":       "[global]\nrepo1-s3-key=x\n",
+	} {
+		t.Run("changes nothing when the Secret can't be split: "+name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newRepoTestContext(t, backupInstance("a", "b", "c"), append(storages("a", "b", "c"), v1Cluster("repo2", "repo3"), v1Credentials(conf))...)
+			err := applyBackupSettings(c, &pgv2.PerconaPGCluster{}, false)
+
+			cfgErr := controller.AsBackupConfigError(err)
+			require.NotNil(t, cfgErr, "got %v", err)
+			assert.Equal(t, "RepoSlotMigrationBlocked", cfgErr.Reason)
+		})
+	}
+}
+
+func TestRepoNameToStorageName_ReusedSlot(t *testing.T) {
+	t.Parallel()
+
+	live := adoptedLiveCluster(true)
+	c := newRepoTestContext(t, backupInstance("aws"), live)
+	lookup := func(destination string) string {
+		t.Helper()
+		name, err := repoNameToStorageName(c.Context(), c.Client(), repoTestNamespace, "pg", "repo1", destination)
+		require.NoError(t, err)
+		return name
+	}
+
+	assert.Equal(t, "aws", lookup("s3://v1-bucket/pg-pgbouncer/dbc-uid-123"))
+	assert.Equal(t, "aws", lookup(""), "the operator hasn't started the backup yet")
+	assert.Empty(t, lookup("s3://v1-bucket/other"), "the slot had another repo then")
+
+	live.Annotations[repoPathMigrationAnnotation] = `[{"slot":0,"storage":"aws"}]`
+	require.NoError(t, c.Client().Update(c.Context(), live))
+	assert.Empty(t, lookup("s3://v1-bucket/pg-pgbouncer/dbc-uid-123"), "the repo is dropped once aws moved")
+}
+
+// A backup taken now would be in the repo that is dropped once aws moved.
+func TestSyncBackup_StorageAwaitsRepoSlot(t *testing.T) {
+	t.Parallel()
+
+	live := adoptedLiveCluster(true)
+	live.Annotations[repoPathMigrationAnnotation] = `[{"slot":0,"storage":"aws"}]`
+	backup := &backupv1alpha1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: repoTestNamespace},
+		Spec: backupv1alpha1.BackupSpec{
+			Origin:     backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: &apicommon.ObjectRef{Name: "pg"}},
+			ClassRef:   apicommon.ObjectRef{Name: "pg"},
+			StorageRef: apicommon.ObjectRef{Name: "aws"},
+		},
+	}
+	c := newRepoTestContext(t, backupInstance("aws"), live, backup)
+
+	status, err := (&Provider{}).SyncBackup(c, backup)
+
+	require.NoError(t, err)
+	assert.Equal(t, backupv1alpha1.BackupStatePending, status.State)
+	assert.Equal(t, `Waiting for storage "aws" to move to another repo`, status.Message)
 }

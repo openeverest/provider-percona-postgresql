@@ -1,0 +1,19 @@
+# Both storages moved to a new slot, and both v1 repos are still v1's.
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: pg-multi
+  (annotations."openeverest.io/repo-slot-map"): '{"storage-a":2,"storage-b":3}'
+  (annotations."openeverest.io/repo-path-migrations"): '[{"slot":0,"storage":"storage-a"},{"slot":1,"storage":"storage-b"}]'
+spec:
+  backups:
+    enabled: true
+    pgbackrest:
+      global:
+        repo1-path: (join('/', ['', 'v1', $namespace, 'pg-multi', '1']))
+        repo2-path: (join('/', ['', 'v1', $namespace, 'pg-multi', '2']))
+        (ends_with("repo3-path" || '', '/storage-a')): true
+        (ends_with("repo4-path" || '', '/storage-b')): true
+      (length(repos)): 4
+      (length(configuration)): 3
+      (configuration[?secret.name == 'pg-multi-pgbackrest-secrets'] | length(@)): 1

@@ -1,0 +1,20 @@
+# Only one repo slot is free, so only storage-a moved. All v1 repos are still
+# v1's, with their credentials split into one Secret each.
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: pg-staged
+  (annotations."openeverest.io/repo-slot-map"): '{"storage-a":3,"storage-b":1,"storage-c":2}'
+  (annotations."openeverest.io/repo-path-migrations"): '[{"slot":0,"storage":"storage-a"},{"slot":1,"storage":"storage-b"},{"slot":2,"storage":"storage-c"}]'
+spec:
+  backups:
+    enabled: true
+    pgbackrest:
+      global:
+        repo1-path: (join('/', ['', 'v1', $namespace, 'pg-staged', '1']))
+        repo2-path: (join('/', ['', 'v1', $namespace, 'pg-staged', '2']))
+        repo3-path: (join('/', ['', 'v1', $namespace, 'pg-staged', '3']))
+        (ends_with("repo4-path" || '', '/storage-a')): true
+      (length(repos)): 4
+      (length(configuration)): 4
+      (configuration[?secret.name == 'pg-staged-pgbackrest-secrets'] | length(@)): 0

@@ -359,14 +359,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 		// zero repos) or accidentally wipe a previously working setup.
 		existing := &pgv2.PerconaPGCluster{}
 		if getErr := c.Get(existing, c.Name()); getErr == nil {
-			cluster.Spec.Backups = existing.Spec.Backups
-			// The operator's backup/restore triggers must stay operator-owned.
-			cluster.Spec.Backups.PGBackRest.Manual = nil
-			cluster.Spec.Backups.PGBackRest.Restore = nil
-			// Dropping it from the apply would delete it and reshuffle repo slots.
-			if slots := loadRepoSlotMap(existing); slots != nil {
-				saveRepoSlotMap(cluster, slots)
-			}
+			keepBackupSettings(cluster, existing)
 		}
 		// If the cluster doesn't exist yet, defaultSpec() already has
 		// backups disabled which is safe.

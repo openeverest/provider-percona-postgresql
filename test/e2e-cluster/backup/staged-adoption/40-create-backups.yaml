@@ -1,0 +1,27 @@
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Backup
+metadata:
+  name: pg-staged-backup-b
+spec:
+  origin:
+    type: Instance
+    instanceRef:
+      name: pg-staged
+  classRef:
+    name: pg
+  storageRef:
+    name: storage-b
+---
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Backup
+metadata:
+  name: pg-staged-backup-c
+spec:
+  origin:
+    type: Instance
+    instanceRef:
+      name: pg-staged
+  classRef:
+    name: pg
+  storageRef:
+    name: storage-c

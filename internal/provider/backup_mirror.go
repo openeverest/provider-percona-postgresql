@@ -122,7 +122,7 @@ func (p *Provider) Mirror(ctx context.Context, c client.Client, obj client.Objec
 
 	// Resolve the pgBackRest repo name (e.g. "repo1") back to the OpenEverest
 	// storage name using the slot map persisted on the PerconaPGCluster.
-	storageName, err := repoNameToStorageName(ctx, c, pgBackup.Namespace, pgBackup.Spec.PGCluster, repoName)
+	storageName, err := repoNameToStorageName(ctx, c, pgBackup.Namespace, pgBackup.Spec.PGCluster, repoName, pgBackup.Status.Destination)
 	if err != nil {
 		return nil, err
 	}
@@ -208,8 +208,11 @@ func scheduleNameForType(backup *corev1alpha1.InstanceBackupSpec, storageName st
 
 // repoNameToStorageName resolves a pgBackRest repo name (e.g. "repo1") back to
 // the OpenEverest storage name by reading the slot map annotation from the
-// PerconaPGCluster resource.
-func repoNameToStorageName(ctx context.Context, c client.Client, namespace, clusterName, repoName string) (string, error) {
+// PerconaPGCluster resource. destination is the backup's, "" while unknown. A
+// backup of a repo that had the slot before, or that is dropped once its
+// storage moved, has no storage: it can't be restored from the one that has
+// the slot.
+func repoNameToStorageName(ctx context.Context, c client.Client, namespace, clusterName, repoName, destination string) (string, error) {
 	pgCluster := &pgv2.PerconaPGCluster{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: clusterName}, pgCluster); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -226,6 +229,9 @@ func repoNameToStorageName(ctx context.Context, c client.Client, namespace, clus
 	// Reverse lookup: find the storage name that maps to this repo name's slot.
 	for storageName, slot := range slotMap {
 		if pgBackRestRepoName(slot) == repoName {
+			if awaitsRepoSlot(pgCluster, storageName) || !isRepoDestination(pgCluster, repoName, destination) {
+				return "", nil
+			}
 			return storageName, nil
 		}
 	}
@@ -376,11 +382,61 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 		}
 	}
 
-	slotMap := reconcileRepoSlotMap(loadRepoSlotMap(live), c.Instance().Spec.Backup.Storages)
-
-	rendered, err := buildPGBackRestRepos(c, live, slotMap)
+	// The slots of unfinished migrations stay reserved. Finished ones are
+	// dropped first, or a new storage could wait for their slot forever.
+	existingSlots := loadRepoSlotMap(live)
+	pending, err := pendingRepoSlotMigrations(c, live, reconcileRepoSlotMap(existingSlots, c.Instance().Spec.Backup.Storages))
 	if err != nil {
 		return err
+	}
+	slotMap := reconcileRepoSlotMap(existingSlots, c.Instance().Spec.Backup.Storages, pending...)
+	for _, storage := range c.Instance().Spec.Backup.Storages {
+		if _, ok := slotMap[storage.StorageRef.Name]; !ok {
+			return &controller.BackupConfigError{Reason: "SlotAssignmentFailed", Message: fmt.Sprintf("no repo slot assigned for storage %q", storage.StorageRef.Name)}
+		}
+	}
+
+	storages, err := c.BackupStorages()
+	if err != nil {
+		return fmt.Errorf("resolve backup storages: %w", err)
+	}
+	retiring, err := migrateRepoSlotPaths(c, live, slotMap, storages)
+	if err != nil {
+		return err
+	}
+
+	// A storage that waits for a slot keeps the repo it has.
+	toRender := maps.Clone(slotMap)
+	var waiting bool
+	for _, r := range retiring {
+		if slotMap[r.Storage] == r.Slot {
+			delete(toRender, r.Storage)
+			waiting = true
+		}
+	}
+	rendered, err := buildPGBackRestRepos(c, live, toRender)
+	if err != nil {
+		return err
+	}
+	// Keep every retiring slot rendered exactly as the live cluster has it
+	// -- untouched -- until its replacement catches up; see
+	// migrateRepoSlotPaths.
+	var held []string
+	for _, r := range retiring {
+		repoName := pgBackRestRepoName(r.Slot)
+		rendered.hold(live, repoName, pgBackRestCredentialSecretName(c.Name(), repoName))
+		held = append(held, repoName)
+	}
+	switch foreign := foreignConfiguration(live, c.Name()); {
+	case len(retiring) == 0 || len(foreign) == 0:
+	case waiting:
+		// Storages move in turns, so an old repo's slot is reused while
+		// others still need their credentials.
+		if err := rendered.splitForeignConfiguration(c, foreign, held); err != nil {
+			return err
+		}
+	default:
+		rendered.configuration = append(rendered.configuration, foreign...)
 	}
 	for _, secret := range rendered.secrets {
 		if err := c.Apply(secret); err != nil {
@@ -416,6 +472,7 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 
 	// Persist the stable slot map annotation.
 	saveRepoSlotMap(pgCluster, slotMap)
+	saveRetiringRepoSlots(pgCluster, retiring)
 
 	// Clean up credential secrets the configuration no longer mounts,
 	// unless a restore is running: see the restoring doc comment above.
@@ -440,6 +497,22 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 	return nil
 }
 
+// keepBackupSettings renders onto pgCluster the backup configuration the live
+// cluster has, for when applyBackupSettings can't render the Instance's.
+func keepBackupSettings(pgCluster, live *pgv2.PerconaPGCluster) {
+	pgCluster.Spec.Backups = live.Spec.Backups
+	// The operator's backup/restore triggers must stay operator-owned.
+	pgCluster.Spec.Backups.PGBackRest.Manual = nil
+	pgCluster.Spec.Backups.PGBackRest.Restore = nil
+	// Dropping it from the apply would delete it and reshuffle repo slots.
+	if slots := loadRepoSlotMap(live); slots != nil {
+		saveRepoSlotMap(pgCluster, slots)
+	}
+	// Dropping it would end the migration: the next reconcile that renders
+	// the backups would remove the old repo, ready or not.
+	saveRetiringRepoSlots(pgCluster, loadRetiringRepoSlots(live))
+}
+
 // pgBackRestRepoName returns a pgBackRest repo name (repo1..repo4) for the
 // given zero-based storage index.
 func pgBackRestRepoName(index int) string {
@@ -458,7 +531,7 @@ func storageNameToRepoName(c *controller.Context, storageName string, pgCluster 
 	if pgCluster != nil {
 		existing = loadRepoSlotMap(pgCluster)
 	}
-	slotMap := reconcileRepoSlotMap(existing, c.Instance().Spec.Backup.Storages)
+	slotMap := reconcileRepoSlotMap(existing, c.Instance().Spec.Backup.Storages, loadRetiringRepoSlots(pgCluster)...)
 	slot, ok := slotMap[storageName]
 	if !ok {
 		return "", false
@@ -498,8 +571,9 @@ func saveRepoSlotMap(pgCluster *pgv2.PerconaPGCluster, m repoSlotMap) {
 // list of storages, and returns an updated map where:
 // - Existing storages keep their previously assigned slots.
 // - Removed storages are evicted (their slots become free).
-// - New storages are assigned to the lowest available free slot.
-func reconcileRepoSlotMap(existing repoSlotMap, storages []corev1alpha1.InstanceBackupStorage) repoSlotMap {
+// - New storages are assigned to the lowest available free slot. The slots of
+// retiring aren't free: their repos still take WAL, see migrateRepoSlotPaths.
+func reconcileRepoSlotMap(existing repoSlotMap, storages []corev1alpha1.InstanceBackupStorage, retiring ...retiringRepoSlot) repoSlotMap {
 	result := make(repoSlotMap, len(storages))
 
 	// Build a set of current storage names.
@@ -510,6 +584,11 @@ func reconcileRepoSlotMap(existing repoSlotMap, storages []corev1alpha1.Instance
 
 	// Track which slots are occupied.
 	occupied := [maxPGBackRestRepos]bool{}
+	for _, r := range retiring {
+		if r.Slot >= 0 && r.Slot < maxPGBackRestRepos {
+			occupied[r.Slot] = true
+		}
+	}
 
 	// Preserve existing assignments for storages that still exist.
 	for name, slot := range existing {
@@ -537,6 +616,286 @@ func reconcileRepoSlotMap(existing repoSlotMap, storages []corev1alpha1.Instance
 	return result
 }
 
+// repoPathMigrationAnnotation persists which repo slots are mid-migration.
+// See migrateRepoSlotPaths.
+const repoPathMigrationAnnotation = "openeverest.io/repo-path-migrations"
+
+// retiringRepoSlot is one storage's old repo slot, kept rendered verbatim
+// (via pgBackRestRepos.hold) while its replacement -- the slot repoSlotMap
+// now assigns Storage to -- catches up. While repoSlotMap still assigns Slot
+// itself, Storage waits for a slot to move to. See migrateRepoSlotPaths.
+type retiringRepoSlot struct {
+	Slot    int    `json:"slot"`
+	Storage string `json:"storage"`
+}
+
+// loadRetiringRepoSlots reads the in-progress repo slot migrations from the
+// PGCluster annotation, nil when there are none.
+func loadRetiringRepoSlots(pgCluster *pgv2.PerconaPGCluster) []retiringRepoSlot {
+	if pgCluster == nil || pgCluster.Annotations == nil {
+		return nil
+	}
+	raw := pgCluster.Annotations[repoPathMigrationAnnotation]
+	if raw == "" {
+		return nil
+	}
+	var out []retiringRepoSlot
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil
+	}
+	return out
+}
+
+// saveRetiringRepoSlots persists retiring as the PGCluster annotation,
+// clearing it once no migration is in progress.
+func saveRetiringRepoSlots(pgCluster *pgv2.PerconaPGCluster, retiring []retiringRepoSlot) {
+	if len(retiring) == 0 {
+		if pgCluster.Annotations != nil {
+			delete(pgCluster.Annotations, repoPathMigrationAnnotation)
+		}
+		return
+	}
+	if pgCluster.Annotations == nil {
+		pgCluster.Annotations = make(map[string]string)
+	}
+	data, _ := json.Marshal(retiring)
+	pgCluster.Annotations[repoPathMigrationAnnotation] = string(data)
+}
+
+// repoStatusByName returns the live cluster's status entry for repoName,
+// nil when stanza-create has never run for it (a brand-new cluster, or a
+// repo just added and not yet reconciled by the operator).
+func repoStatusByName(pgCluster *pgv2.PerconaPGCluster, repoName string) *upstreamv1beta1.RepoStatus {
+	if pgCluster == nil || pgCluster.Status.PGBackRest == nil {
+		return nil
+	}
+	for i := range pgCluster.Status.PGBackRest.Repos {
+		if pgCluster.Status.PGBackRest.Repos[i].Name == repoName {
+			return &pgCluster.Status.PGBackRest.Repos[i]
+		}
+	}
+	return nil
+}
+
+// awaitsRepoSlot reports whether storageName still has a repo that is dropped
+// once the storage gets another slot; see migrateRepoSlotPaths.
+func awaitsRepoSlot(pgCluster *pgv2.PerconaPGCluster, storageName string) bool {
+	slot, ok := loadRepoSlotMap(pgCluster)[storageName]
+	return ok && slices.Contains(loadRetiringRepoSlots(pgCluster), retiringRepoSlot{Slot: slot, Storage: storageName})
+}
+
+// isRepoDestination reports whether destination, the operator's
+// status.destination of a backup, is the repo pgCluster has as repoName now.
+// It isn't when the slot had another repo at the time. An unknown destination
+// or path counts as the same repo.
+func isRepoDestination(pgCluster *pgv2.PerconaPGCluster, repoName, destination string) bool {
+	if pgCluster == nil {
+		return true
+	}
+	path := strings.TrimSuffix(pgCluster.Spec.Backups.PGBackRest.Global[repoName+"-path"], "/")
+	return destination == "" || strings.HasSuffix(destination, path)
+}
+
+// repoHasSucceededBackup reports whether live has at least one Succeeded
+// PerconaPGBackup in the repo it has as repoName now -- including the
+// operator's own replica-create bootstrap backup, which fires automatically
+// once a stanza exists and so is as good a "first backup" signal as any for
+// migrateRepoSlotPaths.
+func repoHasSucceededBackup(c *controller.Context, live *pgv2.PerconaPGCluster, repoName string) (bool, error) {
+	list := &pgv2.PerconaPGBackupList{}
+	if err := c.List(list); err != nil {
+		return false, fmt.Errorf("list PerconaPGBackups: %w", err)
+	}
+	return len(currentRepoBackups(live, collectRepoBackups(list.Items, c.Name(), repoName))) > 0, nil
+}
+
+// currentRepoBackups returns the backups that are in the repo pgCluster has in
+// their slot now.
+func currentRepoBackups(pgCluster *pgv2.PerconaPGCluster, backups []pgv2.PerconaPGBackup) []pgv2.PerconaPGBackup {
+	return slices.DeleteFunc(backups, func(b pgv2.PerconaPGBackup) bool {
+		return !isRepoDestination(pgCluster, safeDerefString(b.Spec.RepoName), b.Status.Destination)
+	})
+}
+
+// pendingRepoSlotMigrations returns the live cluster's repo slot migrations
+// that have to go on. The ones whose new slot, as slotMap assigns it, has
+// caught up are left out, which frees their old slot. With a
+// foreignConfiguration all go on until the last one has caught up: it can
+// hold the credentials of every old repo, so none of their slots can be
+// reused while it is mounted. Storages that wait for a slot are left out too:
+// migrateRepoSlotPaths decides on them anew.
+func pendingRepoSlotMigrations(c *controller.Context, live *pgv2.PerconaPGCluster, slotMap repoSlotMap) ([]retiringRepoSlot, error) {
+	var retiring, kept []retiringRepoSlot
+	for _, r := range loadRetiringRepoSlots(live) {
+		// An entry for a storage no longer configured at all (e.g. removed
+		// mid-migration) isn't kept: there is nothing left to wait for.
+		newSlot, stillConfigured := slotMap[r.Storage]
+		if stillConfigured && newSlot == r.Slot {
+			continue
+		}
+		retiring = append(retiring, r)
+		if !stillConfigured {
+			continue
+		}
+		if repoName := pgBackRestRepoName(newSlot); isStanzaCreated(live, repoName) {
+			hasBackup, err := repoHasSucceededBackup(c, live, repoName)
+			if err != nil {
+				return nil, err
+			}
+			if hasBackup {
+				continue // migration complete
+			}
+		}
+		kept = append(kept, r)
+	}
+	if len(kept) > 0 && len(foreignConfiguration(live, c.Name())) > 0 {
+		return retiring, nil
+	}
+	return kept, nil
+}
+
+// migrateRepoSlotPaths protects a live, already-archiving pgBackRest repo
+// from having its path rewritten in place: doing so while WAL archiving is
+// active can race an in-flight async archive-push, whose local worker
+// processes re-read the config file independently of the process that
+// started them and so can pick up the new path mid-flight, write a WAL
+// segment under it before a stanza exists there, and make every later
+// stanza-create on that path fail forever with "archive directory not
+// empty". This happens on every v1-to-v2 adoption, because v2's computed
+// path can never equal v1's, but it is not specific to adoption: any Instance
+// whose storages change so that an existing slot's desired path moves can
+// race the same way. See
+// https://github.com/openeverest/provider-percona-postgresql/issues/173.
+//
+// For each storage whose desired path differs from what its currently
+// assigned slot already has live, with a stanza already created there, this
+// moves the storage (in slotMap, mutated in place) to a free slot instead of
+// touching the live one, and returns the old slot as retiring: the caller
+// must keep rendering it, verbatim, via pgBackRestRepos.hold, until the
+// storage's new slot reports its own stanza created and at least one
+// Succeeded backup. At that point the retiring entry is dropped here, and
+// the old slot's repo and Secret stop being rendered on the next call -- the
+// same way removing any other repo already works.
+//
+// With more storages to move than free slots they move in turns. One that has
+// to wait is returned as retiring too, with slotMap still assigning it that
+// slot: it keeps its repo until a slot is free.
+//
+// A slot is free when no storage has it and its repo is gone: not in the live
+// cluster's spec, nor in the status the operator reports. A slot whose repo
+// was only ever declared, never archived to yet (no status entry, or
+// stanzaCreated still false), is safe to repoint in place: nothing has
+// written there for the old path to conflict with.
+//
+// A storage new to the Instance can also be assigned the slot of a repo that
+// is on its way out, or one that another storage has to move to. It gets
+// another slot, or, when none is free, it is removed from slotMap and gets one
+// on a later call.
+//
+// Returns a *controller.BackupConfigError when a storage has to move but no
+// slot will become free: all maxPGBackRestRepos are in active use, so the
+// user must free one (e.g. remove an unused storage) before the path change
+// can be applied safely.
+func migrateRepoSlotPaths(c *controller.Context, live *pgv2.PerconaPGCluster, slotMap repoSlotMap, storages []controller.ResolvedBackupStorage) ([]retiringRepoSlot, error) {
+	retiring, err := pendingRepoSlotMigrations(c, live, slotMap)
+	if err != nil {
+		return nil, err
+	}
+
+	var onLive, occupied [maxPGBackRestRepos]bool
+	for i := range onLive {
+		onLive[i] = hasRepo(live, pgBackRestRepoName(i)) || isStanzaCreated(live, pgBackRestRepoName(i))
+	}
+	liveSlots := loadRepoSlotMap(live)
+	// Without a slot map the cluster is adopted, and its repos belong to the
+	// storages that are assigned their slots.
+	isNew := make(map[string]bool, len(slotMap))
+	for storage, slot := range slotMap {
+		_, assigned := liveSlots[storage]
+		isNew[storage] = !assigned && (len(liveSlots) > 0 || !onLive[slot])
+		if !isNew[storage] {
+			occupied[slot] = true
+		}
+	}
+	migrating := make(map[string]bool, len(retiring))
+	for _, r := range retiring {
+		occupied[r.Slot] = true
+		migrating[r.Storage] = true
+	}
+	freeSlot := func() int {
+		for i := range occupied {
+			if !occupied[i] && !onLive[i] {
+				return i
+			}
+		}
+		return -1
+	}
+
+	global := live.Spec.Backups.PGBackRest.Global
+	mustMove := func(s controller.ResolvedBackupStorage) bool {
+		repoName := pgBackRestRepoName(slotMap[s.Name()])
+		livePath, ok := global[repoName+"-path"]
+		return s.Apply() && ok && strings.TrimPrefix(livePath, "/") != s.Path && isStanzaCreated(live, repoName)
+	}
+
+	var waiting []retiringRepoSlot
+	for _, s := range storages {
+		slot, ok := slotMap[s.Name()]
+		if !ok || isNew[s.Name()] || migrating[s.Name()] || !mustMove(s) {
+			continue
+		}
+		old := retiringRepoSlot{Slot: slot, Storage: s.Name()}
+		newSlot := freeSlot()
+		if newSlot == -1 {
+			waiting = append(waiting, old)
+			continue
+		}
+		occupied[newSlot] = true
+		slotMap[s.Name()] = newSlot
+		retiring = append(retiring, old)
+	}
+	if len(waiting) > 0 && len(retiring) == 0 && !slices.Contains(occupied[:], false) {
+		repoName := pgBackRestRepoName(waiting[0].Slot)
+		return nil, &controller.BackupConfigError{
+			Reason: "RepoSlotMigrationBlocked",
+			Message: fmt.Sprintf(
+				"backup storage %q now renders to a different path than the live, already-archiving %s (%s): "+
+					"moving it needs a free repo slot to stage the switch safely, but all %d are in use; "+
+					"free one by removing an unused storage",
+				waiting[0].Storage, repoName, global[repoName+"-path"], maxPGBackRestRepos),
+		}
+	}
+
+	for _, s := range storages {
+		slot, ok := slotMap[s.Name()]
+		if !ok || migrating[s.Name()] || !isNew[s.Name()] {
+			continue
+		}
+		stale := onLive[slot] && (mustMove(s) || !hasRepo(live, pgBackRestRepoName(slot)))
+		if !occupied[slot] && !stale && len(waiting) == 0 {
+			occupied[slot] = true
+			continue
+		}
+		newSlot := freeSlot()
+		switch {
+		case newSlot != -1:
+			if !occupied[slot] && mustMove(s) {
+				occupied[slot] = true
+				retiring = append(retiring, retiringRepoSlot{Slot: slot, Storage: s.Name()})
+			}
+			occupied[newSlot] = true
+			slotMap[s.Name()] = newSlot
+		case len(slotMap) == 1 && mustMove(s):
+			// No other storage has a repo, and the cluster needs one.
+			waiting = append(waiting, retiringRepoSlot{Slot: slot, Storage: s.Name()})
+		default:
+			delete(slotMap, s.Name())
+		}
+	}
+
+	return append(retiring, waiting...), nil
+}
+
 // pgBackRestCredentialSecretName returns a deterministic name for the
 // pgBackRest credential Secret derived from the instance and storage names.
 func pgBackRestCredentialSecretName(instanceName, storageName string) string {
@@ -558,7 +917,8 @@ type pgBackRestRepos struct {
 // buildPGBackRestRepos renders every spec.backup.storages entry as the
 // pgBackRest repo of its slot. An entry that must not be rendered keeps the
 // repo, repoN-* options and credentials projection the live cluster has for
-// it, and is left out while the live cluster has none.
+// it, and is left out while the live cluster has none. So is an entry without
+// a slot.
 func buildPGBackRestRepos(c *controller.Context, live *pgv2.PerconaPGCluster, slotMap repoSlotMap) (pgBackRestRepos, error) {
 	storages, err := c.BackupStorages()
 	if err != nil {
@@ -569,7 +929,7 @@ func buildPGBackRestRepos(c *controller.Context, live *pgv2.PerconaPGCluster, sl
 	for _, s := range storages {
 		slot, ok := slotMap[s.Name()]
 		if !ok {
-			return pgBackRestRepos{}, &controller.BackupConfigError{Reason: "SlotAssignmentFailed", Message: fmt.Sprintf("no repo slot assigned for storage %q", s.Name())}
+			continue // waits for a slot, see migrateRepoSlotPaths.
 		}
 		repoName := pgBackRestRepoName(slot)
 		secretName := pgBackRestCredentialSecretName(c.Name(), repoName)
@@ -623,6 +983,99 @@ func (r *pgBackRestRepos) hold(live *pgv2.PerconaPGCluster, repoName, secretName
 			r.secretNames[secretName] = struct{}{}
 		}
 	}
+}
+
+// pgBackRestRepoOption matches a line of a pgBackRest configuration file that
+// sets an option of one repo.
+var pgBackRestRepoOption = regexp.MustCompile(`^(repo[1-9][0-9]*)-[a-z0-9-]+\s*=`)
+
+// splitForeignConfiguration replaces the live cluster's foreignConfiguration:
+// it renders the credentials it has for each of the held repos as the repo's
+// own Secret, so that the slots of the other repos can be reused.
+func (r *pgBackRestRepos) splitForeignConfiguration(c *controller.Context, foreign []corev1.VolumeProjection, held []string) error {
+	// The contents are credentials, so no error may quote them.
+	blocked := func(reason string) error {
+		return &controller.BackupConfigError{
+			Reason: "RepoSlotMigrationBlocked",
+			Message: "backup storages have to move to other repos in turns, which needs separate credentials for each repo, but " +
+				reason + "; free a repo slot by removing an unused storage",
+		}
+	}
+
+	options := map[string][]string{}
+	for _, projection := range foreign {
+		if projection.Secret == nil {
+			return blocked("the cluster's pgBackRest configuration has a source that is not a Secret")
+		}
+		name := projection.Secret.Name
+		secret := &corev1.Secret{}
+		if err := c.Get(secret, name); err != nil {
+			if apierrors.IsNotFound(err) {
+				return blocked(fmt.Sprintf("Secret %q does not exist", name))
+			}
+			return fmt.Errorf("get pgBackRest configuration secret %q: %w", name, err)
+		}
+		for file, data := range secret.Data {
+			if len(projection.Secret.Items) > 0 && !slices.ContainsFunc(projection.Secret.Items, func(i corev1.KeyToPath) bool { return i.Key == file }) {
+				continue
+			}
+			for _, line := range strings.Split(string(data), "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" || line == "[global]" || strings.HasPrefix(line, "#") {
+					continue
+				}
+				option := pgBackRestRepoOption.FindStringSubmatch(line)
+				if option == nil {
+					return blocked(fmt.Sprintf("key %q of Secret %q has more than options of repos", file, name))
+				}
+				options[option[1]] = append(options[option[1]], line)
+			}
+		}
+	}
+
+	for _, repoName := range held {
+		secretName := pgBackRestCredentialSecretName(c.Name(), repoName)
+		if _, mounted := r.secretNames[secretName]; mounted {
+			continue
+		}
+		if len(options[repoName]) == 0 {
+			return blocked("there are none for " + repoName)
+		}
+		r.secrets = append(r.secrets, &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: c.Namespace()},
+			StringData: map[string]string{
+				repoName + "-s3-credentials.conf": "[global]\n" + strings.Join(options[repoName], "\n") + "\n",
+			},
+		})
+		r.configuration = append(r.configuration, corev1.VolumeProjection{
+			Secret: &corev1.SecretProjection{LocalObjectReference: corev1.LocalObjectReference{Name: secretName}},
+		})
+		r.secretNames[secretName] = struct{}{}
+	}
+	return nil
+}
+
+// foreignConfiguration returns every projection of the live cluster that
+// this provider doesn't render itself. An adopted cluster reads its repos'
+// credentials from one: OpenEverest v1 has a single Secret for all repos,
+// <cluster>-pgbackrest-secrets. Without it pgBackRest refuses every command,
+// for every repo, as long as such a repo is configured. It also refuses them
+// when another file sets the same repo's credentials again.
+func foreignConfiguration(live *pgv2.PerconaPGCluster, clusterName string) []corev1.VolumeProjection {
+	own := make(map[string]struct{}, maxPGBackRestRepos)
+	for i := range maxPGBackRestRepos {
+		own[pgBackRestCredentialSecretName(clusterName, pgBackRestRepoName(i))] = struct{}{}
+	}
+	var out []corev1.VolumeProjection
+	for _, projection := range live.Spec.Backups.PGBackRest.Configuration {
+		if projection.Secret != nil {
+			if _, ok := own[projection.Secret.Name]; ok {
+				continue
+			}
+		}
+		out = append(out, projection)
+	}
+	return out
 }
 
 // pgBackRestS3Repo is a pgBackRest repo on an s3 BackupStorage, with the

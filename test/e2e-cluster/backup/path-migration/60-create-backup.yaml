@@ -1,0 +1,13 @@
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Backup
+metadata:
+  name: pg-adopt-backup
+spec:
+  origin:
+    type: Instance
+    instanceRef:
+      name: pg-adopt
+  classRef:
+    name: pg
+  storageRef:
+    name: seaweedfs-storage
