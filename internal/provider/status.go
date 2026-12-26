@@ -111,9 +111,13 @@ type observation struct {
 	storage    storageState
 }
 
-// storageState is what the cluster's volumes say about a resize the operator
-// reports.
+// storageState is what the cluster's volumes say: their size, and a resize
+// the operator reports.
 type storageState struct {
+	// size is the size the PostgreSQL data volumes have, the smallest across
+	// the instances; hasSize is false while no data volume reports one.
+	size    resource.Quantity
+	hasSize bool
 	// resizing is true while a volume is being resized.
 	resizing bool
 	// rejected says why the operator cannot resize the volumes, while that
@@ -168,6 +172,9 @@ func observeStatus(c *controller.Context) (controller.Status, error) {
 		status = withUpgrade(status, cluster, pods)
 	}
 	status = withDesiredReplicas(c, status)
+	if o.storage.hasSize {
+		status = status.WithStorageSize(common.ComponentEngine, o.storage.size)
+	}
 
 	// The connection details are reported as soon as clients can connect,
 	// not only once the cluster has converged: whoever is told the database
@@ -209,9 +216,8 @@ func uncachedCluster(c *controller.Context) (*pgv2.PerconaPGCluster, error) {
 }
 
 // listUncached lists objects of a core kind from the API server, which the
-// client does for unstructured objects. Status reads pods and volumes this way
-// only when it needs them, rather than have every one in the Kubernetes
-// cluster cached.
+// client does for unstructured objects. Status reads pods and volumes this way,
+// rather than have every one in the Kubernetes cluster cached.
 func listUncached[T any](c *controller.Context, kind string, opts ...client.ListOption) ([]T, error) {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind(kind))
@@ -287,30 +293,38 @@ func primaryReady(c *controller.Context, cluster string) (bool, error) {
 	return false, nil
 }
 
-// observeStorage says whether the cluster's volumes are being resized, or
-// cannot be.
+// observeStorage reads the size the cluster's data volumes have, and whether
+// the volumes are being resized, or cannot be.
+//
+// The size is what the Instance publishes as the engine's
+// status.components[].storage.size, which clients pre-fill a missing spec
+// size from and check shrinks against.
 //
 // The operator copies the PersistentVolumeResizing condition of its upstream
 // controller into its status but never removes it, so the condition outlives
 // the resize it reports. The volumes say whether one is still under way, and
 // whether a refusal still stands.
 func observeStorage(c *controller.Context, cluster *pgv2.PerconaPGCluster) (storageState, error) {
-	cond := meta.FindStatusCondition(cluster.Status.Conditions, upstreamv1beta1.PersistentVolumeResizing)
-	if cond == nil {
-		return storageState{}, nil
-	}
-
 	pvcs, err := listUncached[corev1.PersistentVolumeClaim](c, "PersistentVolumeClaimList",
 		client.MatchingLabels{labelCluster: cluster.Name})
 	if err != nil {
 		return storageState{}, fmt.Errorf("list volumes of cluster %q: %w", cluster.Name, err)
 	}
 
+	var state storageState
+	state.size, state.hasSize = controller.ProvisionedStorageSize(dataVolumes(pvcs))
+
+	cond := meta.FindStatusCondition(cluster.Status.Conditions, upstreamv1beta1.PersistentVolumeResizing)
+	if cond == nil {
+		return state, nil
+	}
+
 	for i := range pvcs {
 		for _, pc := range pvcs[i].Status.Conditions {
 			if (pc.Type == corev1.PersistentVolumeClaimResizing || pc.Type == corev1.PersistentVolumeClaimFileSystemResizePending) &&
 				pc.Status == corev1.ConditionTrue {
-				return storageState{resizing: true}, nil
+				state.resizing = true
+				return state, nil
 			}
 		}
 	}
@@ -318,7 +332,7 @@ func observeStorage(c *controller.Context, cluster *pgv2.PerconaPGCluster) (stor
 	// The operator reports a refusal when the API server rejects its change to
 	// a volume, which then keeps the size it had.
 	if cond.Status != metav1.ConditionFalse || !dataVolumesDiffer(cluster, pvcs) {
-		return storageState{}, nil
+		return state, nil
 	}
 	message := cmp.Or(cond.Message, "The volumes cannot be resized")
 	if cond.Reason != "" {
@@ -329,7 +343,20 @@ func observeStorage(c *controller.Context, cluster *pgv2.PerconaPGCluster) (stor
 		message += fmt.Sprintf(" To keep the volumes as they are, set spec.components.%s.storage.size to %s.",
 			common.ComponentEngine, size.String())
 	}
-	return storageState{rejected: message}, nil
+	state.rejected = message
+	return state, nil
+}
+
+// dataVolumes returns the PostgreSQL data volumes among pvcs, leaving out the
+// pgBackRest repository and any other volume of the cluster.
+func dataVolumes(pvcs []corev1.PersistentVolumeClaim) []corev1.PersistentVolumeClaim {
+	var out []corev1.PersistentVolumeClaim
+	for i := range pvcs {
+		if pvcs[i].Labels[labelRole] == rolePGData {
+			out = append(out, pvcs[i])
+		}
+	}
+	return out
 }
 
 // provisionedDataSize returns the largest size a PostgreSQL data volume
