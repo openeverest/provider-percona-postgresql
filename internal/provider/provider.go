@@ -179,7 +179,8 @@ func (p *Provider) Sync(c *controller.Context) error {
 	}
 	legacySize := legacyStorageSize(live)
 	if !hasEngineStorageSize(engine) {
-		// Legacy path, see legacyEngineStorage: Validate warns as well.
+		// Legacy path, see legacyEngineStorage: the runtime reports
+		// SpecOutdated as well.
 		l.Info("The Instance sets no engine storage size; keeping the volumes at their current size",
 			"field", "spec.components."+common.ComponentEngine+".storage.size", "size", legacySize.String())
 	}
