@@ -144,6 +144,15 @@ jobs:
       needs_seaweedfs: true
     secrets: inherit
 
+  test-e2e-reclaim-policy:
+    name: E2E reclaim policy
+    needs: [lint, build, verify, helm-lint]
+    uses: ./.github/workflows/e2e-cluster-test.yaml
+    with:
+      make_target: test-e2e-cluster-core-reclaim-policy
+      suite: reclaim-policy
+    secrets: inherit
+
 #  test-e2e-cluster:
 #    name: E2E tests
 #    needs: [lint, build, verify, helm-lint]
