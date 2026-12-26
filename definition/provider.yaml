@@ -12,6 +12,10 @@ name: provider-percona-postgresql
 # definition/types.go.
 parametersSchema: Parameters
 
+# The topology an Instance that sets no spec.topology.type runs, and that
+# clients pre-select. It must be the topology Sync falls back to.
+defaultTopology: cluster
+
 components:
     engine:
         type: postgresql
