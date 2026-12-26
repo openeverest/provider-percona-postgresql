@@ -613,8 +613,8 @@ func resolveExternalBackupSource(
 // ensureExternalBackupRepo returns the pgBackRest repo name that reads the
 // BackupStorage bs at repoPath, adding it to the live PerconaPGCluster's
 // registered repos when it is not already configured there. An existing repo
-// pointing at the same bucket and path is reused, so re-reconciling (or a
-// second Restore from the same external backup) does not grow the repo list.
+// pointing at the same S3 endpoint, bucket and path is reused, so repeated
+// restores from the same external backup do not grow the repo list.
 //
 // When the PerconaPGCluster does not exist yet, nothing is patched: a fixed
 // repo name is returned for the caller to use in an ad hoc repository it
@@ -633,38 +633,38 @@ func ensureExternalBackupRepo(
 		return "", nil, fmt.Errorf("get PerconaPGCluster %q: %w", c.Name(), err)
 	}
 
-	bucket := bs.Spec.Location.ObjectStore.Bucket
-	wantPath := "/" + repoPath
-	for _, repo := range live.Spec.Backups.PGBackRest.Repos {
-		if repo.S3 != nil && repo.S3.Bucket == bucket && live.Spec.Backups.PGBackRest.Global[repo.Name+"-path"] == wantPath {
-			return repo.Name, nil, nil
-		}
-	}
-
 	occupied := make(map[string]bool, maxPGBackRestRepos)
 	for _, repo := range live.Spec.Backups.PGBackRest.Repos {
 		occupied[repo.Name] = true
 	}
 	var repoName string
 	for i := 0; i < maxPGBackRestRepos; i++ {
-		if name := pgBackRestRepoName(i); !occupied[name] {
-			repoName = name
+		repoName = pgBackRestRepoName(i)
+		if !occupied[repoName] {
 			break
 		}
 	}
-	if repoName == "" {
-		return "", &controller.RestoreExecutionStatus{
-			State: backupv1alpha1.RestoreStateFailed,
-			Message: "No free pgBackRest repo slot (repo1..repo4) is available to restore from the " +
-				"external backup; free one by removing a backup storage from the instance",
-		}, nil
-	}
 
+	// Render even when every slot is occupied so we can compare the normalized
+	// endpoint and reuse a matching repo before reporting a full cluster.
 	r, berr := buildPGBackRestS3Repo(c, bs, repoName, repoPath, pgBackRestCredentialSecretName(c.Name(), repoName))
 	if berr != nil {
 		return "", &controller.RestoreExecutionStatus{
 			State:   backupv1alpha1.RestoreStateFailed,
 			Message: fmt.Sprintf("backup storage %q cannot be used: %v", bs.Name, berr),
+		}, nil
+	}
+	for _, repo := range live.Spec.Backups.PGBackRest.Repos {
+		if repo.S3 != nil && repo.S3.Endpoint == r.repo.S3.Endpoint && repo.S3.Bucket == r.repo.S3.Bucket &&
+			live.Spec.Backups.PGBackRest.Global[repo.Name+"-path"] == "/"+repoPath {
+			return repo.Name, nil, nil
+		}
+	}
+	if occupied[repoName] {
+		return "", &controller.RestoreExecutionStatus{
+			State: backupv1alpha1.RestoreStateFailed,
+			Message: "No free pgBackRest repo slot (repo1..repo4) is available to restore from the " +
+				"external backup; free one by removing a backup storage from the instance",
 		}, nil
 	}
 	if err := c.Apply(r.secret); err != nil {
