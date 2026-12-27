@@ -78,7 +78,7 @@ func monitoringConnectionSources(
 			Container: containerDatabase,
 			Port:      intstr.FromInt32(port),
 			TLS: &corev1alpha1.ConnectionTLS{
-				Required: tls.Mode == definition.TLSModeRequire,
+				Mode: connectionTLSMode(tls.Mode),
 				CA: &commonv1alpha1.CABundleSource{SecretKeyRef: &commonv1alpha1.SecretKeyRef{
 					Name: clientCertificateSecretName(c, tls),
 					Key:  caKey,
@@ -115,4 +115,14 @@ func getLiveCluster(c *controller.Context) (*pgv2.PerconaPGCluster, error) {
 		return nil, fmt.Errorf("get PerconaPGCluster %q: %w", c.Name(), err)
 	}
 	return live, nil
+}
+
+// connectionTLSMode is the mode published for an engine whose TLS mode is
+// mode: Required when it refuses connections without TLS, omitted (Optional)
+// otherwise.
+func connectionTLSMode(mode definition.TLSMode) corev1alpha1.ConnectionTLSMode {
+	if mode == definition.TLSModeRequire {
+		return corev1alpha1.ConnectionTLSRequired
+	}
+	return ""
 }

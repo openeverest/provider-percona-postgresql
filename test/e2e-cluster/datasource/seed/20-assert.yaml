@@ -22,7 +22,7 @@ spec:
   providerManaged:
     providerRef:
       name: percona-postgresql
-    supportsPITR: true
+    pitr: Supported
 status:
   (conditions[?type == 'Accepted'].status | [0]): "True"
   (providers[?name == 'percona-postgresql'].compatibility | [0]): Compatible

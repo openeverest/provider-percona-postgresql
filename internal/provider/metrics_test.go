@@ -84,7 +84,7 @@ func metricsClass(name string) *monitoringv1alpha1.MonitoringClass {
 		ObjectMeta: metav1.ObjectMeta{Name: name},
 		Spec: monitoringv1alpha1.MonitoringClassSpec{
 			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Metrics: true},
+				Requires: monitoringv1alpha1.SourceRequirements{Metrics: &monitoringv1alpha1.MetricsRequirement{}},
 			},
 		},
 	}
@@ -95,7 +95,7 @@ func connectionClass(name string) *monitoringv1alpha1.MonitoringClass {
 		ObjectMeta: metav1.ObjectMeta{Name: name},
 		Spec: monitoringv1alpha1.MonitoringClassSpec{
 			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Connection: true},
+				Requires: monitoringv1alpha1.SourceRequirements{Connection: &monitoringv1alpha1.ConnectionRequirement{}},
 			},
 		},
 	}

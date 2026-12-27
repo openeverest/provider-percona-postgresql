@@ -13,7 +13,7 @@ spec:
           name: pg-src
         storageRef:
           name: seaweedfs-storage
-      recoveryTarget: date
+      recoveryTarget: Date
 ---
 apiVersion: backup.openeverest.io/v1alpha1
 kind: Restore
@@ -30,4 +30,4 @@ spec:
           name: pg-src
         storageRef:
           name: seaweedfs-storage
-      recoveryTarget: date
+      recoveryTarget: Date

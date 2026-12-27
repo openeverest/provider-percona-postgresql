@@ -10,7 +10,7 @@ spec:
       type: postgresql
       replicas: 5
       service:
-        serviceType: NodePort
+        type: NodePort
     proxy:
       type: pgbouncer
       replicas: 1

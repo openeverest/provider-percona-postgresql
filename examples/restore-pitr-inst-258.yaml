@@ -11,5 +11,5 @@ spec:
       source:
         storageRef:
           name: my-s3-storage
-      recoveryTarget: date
+      recoveryTarget: Date
       date: "2026-07-24T10:11:00Z"

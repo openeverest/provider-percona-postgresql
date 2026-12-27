@@ -443,7 +443,7 @@ spec:
                     value: LoadBalancer
                   - label: NodePort
                     value: NodePort
-              path: spec.components.engine.service.serviceType
+              path: spec.components.engine.service.type
               uiType: select
               validation:
                 required: true
@@ -487,7 +487,7 @@ spec:
                   regex:
                     message: Use CIDR notation, e.g. 10.0.0.0/8 or ::/0
                     pattern: ^[0-9a-fA-F:.]+/[0-9]{1,3}$
-              path: spec.components.engine.service.loadBalancerService.sourceRanges
+              path: spec.components.engine.service.loadBalancerSourceRanges
               uiType: list
             gis:
               fieldParams:
@@ -619,7 +619,7 @@ spec:
                     value: LoadBalancer
                   - label: NodePort
                     value: NodePort
-              path: spec.components.proxy.service.serviceType
+              path: spec.components.proxy.service.type
               uiType: select
               validation:
                 required: true
@@ -738,7 +738,7 @@ spec:
                   regex:
                     message: Use CIDR notation, e.g. 10.0.0.0/8 or ::/0
                     pattern: ^[0-9a-fA-F:.]+/[0-9]{1,3}$
-              path: spec.components.proxy.service.loadBalancerService.sourceRanges
+              path: spec.components.proxy.service.loadBalancerSourceRanges
               uiType: list
             proxyType:
               fieldParams:

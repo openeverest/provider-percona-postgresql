@@ -201,7 +201,7 @@ spec:
                         name: pg-src
                       storageRef:
                         name: seaweedfs-storage
-                    recoveryTarget: date
+                    recoveryTarget: Date
                     date: "${PITR_TARGET}"
                 backup:
                   enabled: true

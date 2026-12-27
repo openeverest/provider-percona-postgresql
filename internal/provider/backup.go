@@ -751,7 +751,7 @@ func resolvePointInTimeSource(
 	if pitr.RecoveryTarget == backupv1alpha1.RecoveryTargetDate && pitr.Date == nil {
 		return nil, nil, &controller.RestoreExecutionStatus{
 			State:              backupv1alpha1.RestoreStateFailed,
-			Message:            "Restore dataSource.pointInTime.date is required when recoveryTarget is \"date\"",
+			Message:            "Restore dataSource.pointInTime.date is required when recoveryTarget is \"Date\"",
 			OperatorRestoreRef: opRef,
 		}, nil
 	}

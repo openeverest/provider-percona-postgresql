@@ -58,7 +58,7 @@ spec:
   controllerName: test.openeverest.io/percona-postgresql-it
   extensionManaged:
     requires:
-      metrics: true
+      metrics: {}
   authModes:
     - name: Anonymous
   destinationParametersSchema:
@@ -79,7 +79,7 @@ spec:
   controllerName: test.openeverest.io/percona-postgresql-it
   extensionManaged:
     requires:
-      metrics: true
+      metrics: {}
   authModes:
     - name: Anonymous
   destinationParametersSchema:
