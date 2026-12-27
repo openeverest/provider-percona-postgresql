@@ -130,7 +130,7 @@ spec:
             file: 40-assert.yaml
         - script:
             content: |
-              kubectl -n "$NAMESPACE" delete instance/test-pg-tls-issuer --wait=false
+              kubectl -n "$NAMESPACE" delete instance/test-pg-tls-issuer perconapgclusters.pgv2.percona.com/test-pg-tls-issuer --wait=false --ignore-not-found && sleep 5
               kubectl -n "$NAMESPACE" patch perconapgclusters.pgv2.percona.com/test-pg-tls-issuer -p '{"metadata":{"finalizers":null}}' --type merge || true
 
     - name: namespaced-issuer-is-rejected
