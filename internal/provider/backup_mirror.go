@@ -342,9 +342,8 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 	}
 
 	// pgCluster.Spec.Backups.PGBackRest.Image is normally already resolved
-	// and gated by Sync before this is called (see provider.go), independent
-	// of whether backups are enabled: pgBackRest is also used for WAL
-	// archiving and replica bootstrap. Only resolve it here as a fallback for
+	// and gated by Sync before this is called (see provider.go), whether or
+	// not backups are enabled. Only resolve it here as a fallback for
 	// callers that build pgCluster from scratch: re-resolving it
 	// unconditionally would overwrite Sync's gating with the ungated catalog
 	// default, letting a provider upgrade that bumps it roll the pgBackRest
@@ -362,7 +361,7 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 		if pgBackRestImage == "" {
 			return &controller.BackupConfigError{Reason: "BackupImageUnavailable", Message: "cannot resolve default pgbackrest image from provider versions catalog"}
 		}
-		pgCluster.Spec.Backups.PGBackRest.Image = gatedSidecarImage(c, engineRestartSeverity(live), "pgBackRest", live.Spec.Backups.PGBackRest.Image, pgBackRestImage)
+		pgCluster.Spec.Backups.PGBackRest.Image = gatedPGBackRestImage(c, live, pgBackRestImage)
 	}
 
 	// Build a stable slot assignment: read existing mapping from the annotation
@@ -399,21 +398,17 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 	pgCluster.Spec.Backups.PGBackRest.Configuration = rendered.configuration
 	pgCluster.Spec.Backups.PGBackRest.Global = rendered.global
 
-	// Keep trackLatestRestorableTime off: when on (the operator's own
-	// default), the operator appends a "&& timestamp=$(...); if [ ! -z
-	// ${timestamp} ]; then ...; fi" tail to archive_command to record it. That
-	// tail's own exit status -- always 0, since a taken or not-taken "if"
-	// with no "else" both return 0 -- becomes archive_command's exit status,
-	// so PostgreSQL marks the WAL segment archived (and recycles it) even
-	// when the "pgbackrest archive-push" in front of "&&" failed, losing the
-	// segment from every repository with no error anywhere. See
+	// trackLatestRestorableTime is the only source of the PITR window's end
+	// (status.latestRestorableTime, see pitrWindow), but operators up to
+	// 3.1.1 implement it with an archive_command that reports success when
+	// "pgbackrest archive-push" fails, losing WAL from every repository:
 	// https://github.com/openeverest/provider-percona-postgresql/issues/156.
-	// This drops backup_status.go's only source for
-	// InstanceBackupStoragePITRStatus.LatestRestorableTime, so PITR windows
-	// report Unavailable until the operator fixes archive_command (K8SPG);
-	// revert this once a fixed operator version is in the catalog.
-	trackLatestRestorableTime := false
-	pgCluster.Spec.Backups.TrackLatestRestorableTime = &trackLatestRestorableTime
+	// It is therefore on only with an operator that has the fix: see
+	// trackLatestRestorableTime. Without a repo there is nothing to archive
+	// to, and tracking would still make the operator set
+	// track_commit_timestamp, so it stays off.
+	track := backupsEnabled && trackLatestRestorableTime(c, live)
+	pgCluster.Spec.Backups.TrackLatestRestorableTime = &track
 
 	// Persist the stable slot map annotation.
 	saveRepoSlotMap(pgCluster, slotMap)

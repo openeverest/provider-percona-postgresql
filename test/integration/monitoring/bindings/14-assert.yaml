@@ -14,7 +14,8 @@ spec:
   proxy:
     pgBouncer:
       (sidecars == null): true
-      (config.global == null): true
+      (config.global.stats_users == null): true
+      (config.global.auth_dbname == null): true
   (users[*].name): [postgres]
 ---
 apiVersion: core.openeverest.io/v1alpha1

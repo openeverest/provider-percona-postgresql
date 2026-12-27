@@ -3,6 +3,7 @@ package provider
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -65,7 +66,8 @@ func validateProxyConfiguration(proxy corev1alpha1.ComponentSpec) error {
 }
 
 // applyProxyConfiguration maps the proxy component's custom configuration
-// onto the operator CR's pgbouncer "global" settings.
+// onto the operator CR's pgbouncer "global" settings, over the provider's
+// defaults.
 func applyProxyConfiguration(cluster *pgv2.PerconaPGCluster, proxy corev1alpha1.ComponentSpec) error {
 	global, err := proxyConfigurationFromComponent(proxy)
 	if err != nil {
@@ -75,6 +77,21 @@ func applyProxyConfiguration(cluster *pgv2.PerconaPGCluster, proxy corev1alpha1.
 		return nil
 	}
 
-	cluster.Spec.Proxy.PGBouncer.Config.Global = global
+	settings := pgbouncerDeadPeerSettings()
+	maps.Copy(settings, global)
+	cluster.Spec.Proxy.PGBouncer.Config.Global = settings
 	return nil
+}
+
+// pgbouncerDeadPeerSettings makes PgBouncer drop a connection whose peer has
+// been silent for about 15 seconds. A primary that disappears with its node
+// closes nothing, and with the kernel defaults PgBouncer keeps clients waiting
+// on it for 15 minutes or more after the failover.
+func pgbouncerDeadPeerSettings() map[string]string {
+	return map[string]string{
+		"tcp_keepidle":     "5",
+		"tcp_keepintvl":    "5",
+		"tcp_keepcnt":      "2",
+		"tcp_user_timeout": "15000",
+	}
 }
