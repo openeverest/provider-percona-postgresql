@@ -63,6 +63,13 @@ type PostgresqlParameters struct {
 	// Distribution for PostgreSQL image and creates the postgis extension.
 	// +optional
 	GIS *GISParameters `json:"gis,omitempty"`
+
+	// StorageReclaimPolicy controls what happens to the data volumes when the
+	// Instance is deleted: "Delete" (default) removes them; "Retain" keeps them
+	// and the database user Secrets, so an Instance with the same name in the
+	// same namespace starts on the old data.
+	// +optional
+	StorageReclaimPolicy string `json:"storageReclaimPolicy,omitempty"`
 }
 
 // GISParameters configures the PostGIS spatial extension for the engine.

@@ -414,6 +414,29 @@ ui:
             label: Advanced Configuration
             description: Fine-tune PostgreSQL by overriding its default configuration parameters.
             components:
+                storageClass:
+                    uiType: select
+                    path: spec.components.engine.storage.storageClass
+                    fieldParams:
+                        label: "Storage class"
+                        displayEmpty: true
+                        modes:
+                            edit:
+                                disabled: true
+                    dataSource:
+                        provider: storageClasses
+                storageReclaimPolicy:
+                    uiType: select
+                    path: spec.components.engine.parameters.storageReclaimPolicy
+                    fieldParams:
+                        label: "Data on deletion"
+                        helperText: "Whether the data volumes are kept or deleted when the instance is deleted. A new instance with the same name and namespace starts on kept volumes."
+                        defaultValue: "Delete"
+                        options:
+                            - label: "Keep (Retain)"
+                              value: "Retain"
+                            - label: "Delete"
+                              value: "Delete"
                 configuration:
                     uiType: text
                     path: spec.components.engine.parameters.configuration
@@ -534,6 +557,8 @@ ui:
                                 pattern: '^[0-9a-fA-F:.]+/[0-9]{1,3}$'
                                 message: "Use CIDR notation, e.g. 10.0.0.0/8 or ::/0"
             componentsOrder:
+              - storageClass
+              - storageReclaimPolicy
               - configuration
               - pgHBA
               - logCollector

@@ -342,9 +342,8 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 	}
 
 	// pgCluster.Spec.Backups.PGBackRest.Image is normally already resolved
-	// and gated by Sync before this is called (see provider.go), independent
-	// of whether backups are enabled: pgBackRest is also used for WAL
-	// archiving and replica bootstrap. Only resolve it here as a fallback for
+	// and gated by Sync before this is called (see provider.go), whether or
+	// not backups are enabled. Only resolve it here as a fallback for
 	// callers that build pgCluster from scratch: re-resolving it
 	// unconditionally would overwrite Sync's gating with the ungated catalog
 	// default, letting a provider upgrade that bumps it roll the pgBackRest
@@ -362,7 +361,7 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 		if pgBackRestImage == "" {
 			return &controller.BackupConfigError{Reason: "BackupImageUnavailable", Message: "cannot resolve default pgbackrest image from provider versions catalog"}
 		}
-		pgCluster.Spec.Backups.PGBackRest.Image = gatedSidecarImage(c, engineRestartSeverity(live), "pgBackRest", live.Spec.Backups.PGBackRest.Image, pgBackRestImage)
+		pgCluster.Spec.Backups.PGBackRest.Image = gatedPGBackRestImage(c, live, pgBackRestImage)
 	}
 
 	// Build a stable slot assignment: read existing mapping from the annotation

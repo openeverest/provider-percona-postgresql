@@ -5,6 +5,21 @@ metadata:
 spec:
   providerRef:
     name: provider-percona-postgresql
+  # The operator only adds the pgBackRest containers to the engine pod while
+  # backups are enabled: without them the image bump has no pod to roll.
+  backup:
+    enabled: true
+    classRef:
+      name: pg
+    storages:
+      - storageRef:
+          name: seaweedfs-storage
+        # A schedule is required: the provider prunes storages that have
+        # neither schedules nor Backup CRs, which would disable backups.
+        schedules:
+          - name: full
+            enabled: true
+            cron: "0 2 * * *"
   components:
     engine:
       type: postgresql

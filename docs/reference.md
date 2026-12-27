@@ -233,6 +233,15 @@ Records may be host, hostssl or hostnossl with the methods
 scram-sha-256, md5, cert, ldap, radius or reject; trust is not allowed.
 With tls.mode requireTLS, unencrypted connections stay rejected.
 
+### `storageReclaimPolicy`
+
+`string`
+
+StorageReclaimPolicy controls what happens to the data volumes when the
+Instance is deleted: "Delete" (default) removes them; "Retain" keeps them
+and the database user Secrets, so an Instance with the same name in the
+same namespace starts on the old data.
+
 ## Component proxy (pgbouncer)
 
 Set in `spec.components.proxy.parameters` of an Instance.

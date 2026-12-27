@@ -86,3 +86,13 @@ func pgBouncerReplicas(live *pgv2.PerconaPGCluster) int32 {
 	}
 	return *live.Spec.Proxy.PGBouncer.Replicas
 }
+
+// restartEffect words what a pod restart at severity means for the owner. The
+// owner reads it when deciding whether to approve, so it must not promise a
+// rolling restart when there is no failover target.
+func restartEffect(severity controller.MaintenanceSeverity) string {
+	if severity == controller.MaintenanceDowntime {
+		return "causes downtime while the pods restart"
+	}
+	return "causes a rolling restart"
+}

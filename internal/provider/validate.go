@@ -62,6 +62,11 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 				enginePath.Child("parameters", "configuration"), field.OmitValueType{}, err.Error(),
 			))
 		}
+		if err := validateStorageReclaimPolicy(engine); err != nil {
+			errs = append(errs, field.Invalid(
+				enginePath.Child("parameters", "storageReclaimPolicy"), field.OmitValueType{}, err.Error(),
+			))
+		}
 		if err := validateEngineHBA(engine); err != nil {
 			errs = append(errs, field.Invalid(
 				enginePath.Child("parameters", "pgHBA"), field.OmitValueType{}, err.Error(),
