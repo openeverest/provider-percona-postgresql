@@ -160,6 +160,8 @@ spec:
 Component names are defined by this provider — see [definition/provider.yaml](definition/provider.yaml).
 `proxy` is required in the `cluster` topology and its `replicas` must be set explicitly; use
 `replicas: 0` to run without pgBouncer.
+PgBouncer drops a server connection that has been silent for about 15 seconds, so after a node is
+lost clients reconnect to the new primary instead of waiting on the old one.
 `spec.version` and `spec.topology` are optional; the provider defaults apply.
 More examples live in [examples/](examples/).
 
