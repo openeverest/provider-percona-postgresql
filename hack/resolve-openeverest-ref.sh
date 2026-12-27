@@ -8,7 +8,7 @@
 # because git requires the full SHA to fetch an arbitrary (non-tip) commit.
 set -euo pipefail
 
-version=$(awk '{for (i = 1; i < NF; i++) if ($i == "github.com/openeverest/openeverest/v2") {print $(i+1); exit}}' go.mod)
+version=$(awk '{for (i = 1; i < NF; i++) if ($i == "github.com/openeverest/openeverest/api/v2") {print $(i+1); exit}}' go.mod)
 sha=$(printf '%s' "$version" | sed -nE 's/.*[-.][0-9]{14}-([0-9a-f]{12})$/\1/p')
 
 if [ -z "$sha" ]; then

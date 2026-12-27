@@ -5,7 +5,7 @@ import (
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // minRestorableTimeOperatorVersion is the first Percona PostgreSQL operator
