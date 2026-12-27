@@ -277,6 +277,12 @@ func (p *Provider) SyncRestore(c *controller.Context, restore *backupv1alpha1.Re
 		}
 	}
 
+	if finished, err := finishedRestoreStatus(c, restore); err != nil {
+		return controller.RestoreExecutionStatus{}, err
+	} else if finished != nil {
+		return *finished, nil
+	}
+
 	opRef := &apicommon.TypedObjectRef{
 		Group: pgv2.GroupVersion.Group,
 		Kind:  "PerconaPGRestore",
@@ -405,6 +411,33 @@ func resolveRestoreRepoName(
 	}
 
 	return opBackup.Spec.RepoName, opBackup.Status.BackupName, nil, nil
+}
+
+// finishedRestoreStatus returns the recorded outcome of a finished Restore that
+// has no PerconaPGRestore, and nil for any other Restore.
+//
+// Every Restore is synced again when the provider restarts. One that was refused
+// before anything ran would otherwise run once its source becomes usable, and
+// roll back data written since.
+func finishedRestoreStatus(c *controller.Context, restore *backupv1alpha1.Restore) (*controller.RestoreExecutionStatus, error) {
+	switch restore.Status.State {
+	case backupv1alpha1.RestoreStateSucceeded, backupv1alpha1.RestoreStateFailed:
+	default:
+		return nil, nil
+	}
+	// Seeding may run without a PerconaPGRestore; its outcome comes from the
+	// cluster.
+	if isSeedingRestore(c, restore) {
+		return nil, nil
+	}
+	err := c.Get(&pgv2.PerconaPGRestore{}, restore.Name)
+	if err == nil {
+		return nil, nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("get PerconaPGRestore %q: %w", restore.Name, err)
+	}
+	return &controller.RestoreExecutionStatus{State: restore.Status.State, Message: restore.Status.Message}, nil
 }
 
 // resolveRestoreSource translates the Restore's data source into the operator
@@ -1032,7 +1065,6 @@ func immutableBackupSpecChangeMessage(c *controller.Context, opBackup *pgv2.Perc
 		*opBackup.Spec.RepoName,
 	)
 }
-
 
 const defaultBackupType = pg.PgBackupTypeFull
 
