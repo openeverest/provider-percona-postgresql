@@ -101,13 +101,15 @@ func TestApplyProxyConfiguration(t *testing.T) {
 		assert.Equal(t, "500", cluster.Spec.Proxy.PGBouncer.Config.Global["max_client_conn"])
 	})
 
-	t.Run("no parameters leaves global settings nil", func(t *testing.T) {
+	t.Run("custom configuration overrides the provider defaults", func(t *testing.T) {
 		t.Parallel()
 
 		cluster := &pgv2.PerconaPGCluster{Spec: defaultSpec()}
+		proxy := proxyWithConfiguration(t, "tcp_user_timeout: 60000\n")
 
-		require.NoError(t, applyProxyConfiguration(cluster, corev1alpha1.ComponentSpec{}))
-		assert.Nil(t, cluster.Spec.Proxy.PGBouncer.Config.Global)
+		require.NoError(t, applyProxyConfiguration(cluster, proxy))
+		assert.Equal(t, "60000", cluster.Spec.Proxy.PGBouncer.Config.Global["tcp_user_timeout"])
+		assert.Equal(t, "5", cluster.Spec.Proxy.PGBouncer.Config.Global["tcp_keepidle"])
 	})
 
 	t.Run("no pgbouncer spec is a no-op", func(t *testing.T) {

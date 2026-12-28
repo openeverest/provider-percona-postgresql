@@ -41,7 +41,7 @@ CHART_DIR ?= charts/provider-percona-postgresql
 K3D_CLUSTER_NAME ?= provider-percona-postgresql-test
 
 # PG operator version used for CRD installation in CI
-PG_OPERATOR_VERSION ?= 3.1.1
+PG_OPERATOR_VERSION ?= 3.1.2
 
 # PG operator replicas to deploy alongside the provider in integration envs.
 PG_OPERATOR_REPLICA_COUNT ?= 1
@@ -268,6 +268,10 @@ test-e2e-cluster-core-tls-issuer: ## Run the bring-your-own-CA TLS e2e-cluster t
 .PHONY: test-e2e-cluster-core-version-bundle
 test-e2e-cluster-core-version-bundle: ## Run the non-default version bundle e2e-cluster test (requires a running PG operator).
 	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/core/version-bundle
+
+.PHONY: test-e2e-cluster-core-reclaim-policy
+test-e2e-cluster-core-reclaim-policy: ## Run the storageReclaimPolicy e2e-cluster test (requires a running PG operator).
+	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/core/reclaim-policy
 
 .PHONY: load-image
 load-image: ## Import the provider image (IMG) into the k3d cluster.
