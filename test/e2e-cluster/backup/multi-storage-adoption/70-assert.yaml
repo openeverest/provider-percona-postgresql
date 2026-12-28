@@ -1,0 +1,35 @@
+# Migration complete: v1's repos and Secret are gone, and storage-c has the
+# slot it waited for.
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: pg-multi
+  (annotations."openeverest.io/repo-slot-map"): '{"storage-a":2,"storage-b":3,"storage-c":0}'
+  (annotations."openeverest.io/repo-path-migrations" || ''): ''
+spec:
+  backups:
+    enabled: true
+    pgbackrest:
+      global:
+        (ends_with("repo1-path" || '', '/storage-c')): true
+        (contains(keys(@), 'repo2-path')): false
+        (ends_with("repo3-path" || '', '/storage-a')): true
+        (ends_with("repo4-path" || '', '/storage-b')): true
+      (length(repos)): 3
+      (length(configuration)): 3
+      (configuration[?secret.name == 'pg-multi-pgbackrest-secrets'] | length(@)): 0
+status:
+  postgres:
+    ready: 1
+  pgbackrest:
+    (length(repos)): 3
+    (repos[?name == 'repo1'] | [0].stanzaCreated): true
+---
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: pg-multi
+status:
+  phase: Provisioned
+  (conditions[?type == 'BackupConfigured'] | [0].status): "True"
+  (conditions[?type == 'Ready'] | [0].status): "True"

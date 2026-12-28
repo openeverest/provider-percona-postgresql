@@ -1,0 +1,14 @@
+# The v1 cluster archives to all of its repos.
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: pg-staged
+status:
+  state: ready
+  postgres:
+    ready: 1
+  (conditions[?type == 'ReadyForBackup'] | [0].status): "True"
+  pgbackrest:
+    (repos[?name == 'repo1'] | [0].stanzaCreated): true
+    (repos[?name == 'repo2'] | [0].stanzaCreated): true
+    (repos[?name == 'repo3'] | [0].stanzaCreated): true

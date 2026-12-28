@@ -1,0 +1,29 @@
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Backup
+metadata:
+  name: mig-backup
+status:
+  state: Succeeded
+---
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: mig-pg-cluster
+  (annotations."openeverest.io/repo-slot-map"): '{"test-storage-s3":1}'
+  (annotations."openeverest.io/repo-path-migrations" || ''): ''
+spec:
+  backups:
+    enabled: true
+    pgbackrest:
+      global:
+        (starts_with("repo2-path", join('/', ['', 'backups', $namespace, 'mig-pg-cluster', '']))): true
+        (ends_with("repo2-path", '/test-storage-s3')): true
+        (contains(keys(@), 'repo1-path')): false
+      (length(repos)): 1
+      (repos[0].name): repo2
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mig-pg-cluster-pgbackrest-repo2-creds
+

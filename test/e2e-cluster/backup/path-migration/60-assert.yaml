@@ -1,0 +1,16 @@
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGBackup
+metadata:
+  name: pg-adopt-backup
+spec:
+  pgCluster: pg-adopt
+  repoName: repo2
+status:
+  state: Succeeded
+---
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Backup
+metadata:
+  name: pg-adopt-backup
+status:
+  state: Succeeded

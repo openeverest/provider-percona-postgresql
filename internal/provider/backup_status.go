@@ -69,7 +69,8 @@ func (p *Provider) BackupStorageStatuses(c *controller.Context) ([]corev1alpha1.
 		entry := corev1alpha1.InstanceBackupStorageStatus{Name: s.StorageRef.Name}
 		if s.PITR != nil && s.PITR.Enabled {
 			repoName, _ := storageNameToRepoName(c, s.StorageRef.Name, pgCluster)
-			entry.PITR = pitrWindow(collectRepoBackups(list.Items, c.Name(), repoName), tracksRestorableTime(pgCluster))
+			backups := currentRepoBackups(pgCluster, collectRepoBackups(list.Items, c.Name(), repoName))
+			entry.PITR = pitrWindow(backups, tracksRestorableTime(pgCluster))
 
 			// No Succeeded backup is also what a stanza-create stuck on
 			// "archive directory not empty" looks like from the backup list
@@ -98,15 +99,11 @@ func (p *Provider) BackupStorageStatuses(c *controller.Context) ([]corev1alpha1.
 // been attempted yet (no status entry, e.g. a brand-new cluster) or having
 // succeeded.
 func repoStanzaCreateFailed(pgCluster *pgv2.PerconaPGCluster, repoName string) bool {
-	if pgCluster == nil || pgCluster.Status.PGBackRest == nil || repoName == "" {
+	if repoName == "" {
 		return false
 	}
-	for _, repo := range pgCluster.Status.PGBackRest.Repos {
-		if repo.Name == repoName {
-			return !repo.StanzaCreated
-		}
-	}
-	return false
+	status := repoStatusByName(pgCluster, repoName)
+	return status != nil && !status.StanzaCreated
 }
 
 // latestStanzaCreateFailureMessage returns the message of the most recent

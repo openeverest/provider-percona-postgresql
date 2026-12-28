@@ -1,0 +1,19 @@
+# Then storage-c got the one of v1's second repo.
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGBackup
+metadata:
+  name: pg-staged-backup-c
+spec:
+  pgCluster: pg-staged
+  repoName: repo2
+status:
+  state: Succeeded
+  (starts_with(destination || '', join('/', ['s3:/', 'everest-operator', 'backups', $namespace, 'pg-staged', '']))): true
+  (ends_with(destination || '', '/storage-c')): true
+---
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Backup
+metadata:
+  name: pg-staged-backup-c
+status:
+  state: Succeeded

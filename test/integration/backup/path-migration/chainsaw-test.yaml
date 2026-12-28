@@ -1,0 +1,167 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: backup-repo-path-migration
+spec:
+  description: |
+    Regression test for
+    https://github.com/openeverest/provider-percona-postgresql/issues/173:
+    a live, already-archiving pgBackRest repo must never have its path
+    rewritten in place (the v1-to-v2 adoption race that corrupts WAL
+    archiving and makes stanza-create fail forever). Simulates an existing
+    slot's path changing on a live, archiving cluster, verifies the storage
+    moves to a new repo slot instead of repo1 being touched, and verifies
+    the old slot is dropped only once the new one has its own stanza and
+    first backup.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,perconapgclusters.pgv2.percona.com,backup,perconapgbackups.pgv2.percona.com,backupstorage -o yaml
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-postgresql
+        tail: 100
+    - script:
+        content: |
+          for kind in perconapgbackups.pgv2.percona.com perconapgclusters.pgv2.percona.com backup instance; do
+            kubectl -n "$NAMESPACE" get "$kind" -o name 2>/dev/null | while read obj; do
+              kubectl -n "$NAMESPACE" patch "$obj" --type=merge -p '{"metadata":{"finalizers":[]}}' || true
+            done
+          done
+  steps:
+    - name: setup-backup-infra
+      try:
+        - script:
+            content: |
+              kubectl -n provider-system scale deployment/provider-percona-postgresql-pg-operator --replicas=0
+              kubectl -n provider-system wait --for=jsonpath='{.spec.replicas}'=0 deployment/provider-percona-postgresql-pg-operator --timeout=60s
+        - apply:
+            file: 00-install.yaml
+        - assert:
+            file: 00-assert.yaml
+
+    - name: create-instance
+      try:
+        - apply:
+            file: 10-create-instance.yaml
+        - assert:
+            file: 10-assert.yaml
+
+    # Make the cluster look like it has been happily archiving for a while:
+    # a writable primary and repo1's stanza already created.
+    - name: cluster-ready
+      try:
+        - apply:
+            file: 11-cluster-ready.yaml
+        - script:
+            content: |
+              GEN=$(kubectl get perconapgclusters.pgv2.percona.com/mig-pg-cluster -n "$NAMESPACE" -o jsonpath='{.metadata.generation}')
+              kubectl patch perconapgclusters.pgv2.percona.com/mig-pg-cluster -n "$NAMESPACE" --subresource status --type=merge \
+                -p "{\"status\":{\"state\":\"ready\",\"observedGeneration\":${GEN},\"host\":\"mig-pg-cluster-pgbouncer.default.svc.cluster.local\",\"postgres\":{\"size\":3,\"ready\":3},\"pgbouncer\":{\"size\":1,\"ready\":1},\"pgbackrest\":{\"repos\":[{\"name\":\"repo1\",\"stanzaCreated\":true}]}}}"
+
+    # Simulate an existing slot's path changing on this now-live, archiving
+    # cluster (what an administrative storage change, or a v1-to-v2
+    # adoption, does): repo1-path is rewritten to a stale value directly,
+    # bypassing the provider. The next reconcile must not touch repo1 in
+    # place; it must stage the real path on a new slot instead.
+    - name: inject-live-path-change
+      try:
+        - script:
+            content: |
+              kubectl patch perconapgclusters.pgv2.percona.com/mig-pg-cluster -n "$NAMESPACE" --type=merge \
+                -p '{"spec":{"backups":{"pgbackrest":{"global":{"repo1-path":"/legacy/v1-style/stale-path"}}}}}'
+              # Leave the path to the provider, as the v1-to-v2 migration does: a
+              # field kubectl co-owns would survive the provider dropping repo1.
+              for i in $(seq 1 10); do
+                kubectl get perconapgclusters.pgv2.percona.com/mig-pg-cluster -n "$NAMESPACE" -o json --show-managed-fields |
+                  jq -c '{metadata: {resourceVersion: .metadata.resourceVersion, managedFields: [.metadata.managedFields[] | select(.manager != "kubectl-patch" or .subresource == "status")]}}' > "/tmp/mig-managed-fields-$NAMESPACE"
+                kubectl patch perconapgclusters.pgv2.percona.com/mig-pg-cluster -n "$NAMESPACE" --type=merge \
+                  --patch-file "/tmp/mig-managed-fields-$NAMESPACE" && rm -f "/tmp/mig-managed-fields-$NAMESPACE" && exit 0
+                sleep 1
+              done
+              exit 1
+        - assert:
+            file: 12-assert.yaml
+
+    # The on-demand Backup resolves to the new slot (repo2), proving
+    # scheduling and mirroring already follow the migrated slot map. The
+    # provider holds it until repo2's stanza exists.
+    - name: create-backup
+      try:
+        - script:
+            content: |
+              kubectl patch perconapgclusters.pgv2.percona.com/mig-pg-cluster -n "$NAMESPACE" --subresource status --type=merge \
+                -p '{"status":{"pgbackrest":{"repos":[{"name":"repo1","stanzaCreated":true},{"name":"repo2","stanzaCreated":true}]}}}'
+        - apply:
+            file: 20-create-backup.yaml
+        - assert:
+            file: 20-assert.yaml
+
+    # Complete the migration: repo2 has its stanza and gets its first backup.
+    - name: complete-migration
+      try:
+        - script:
+            content: |
+              kubectl patch perconapgbackups.pgv2.percona.com/mig-backup -n "$NAMESPACE" --subresource status --type=merge \
+                -p "{\"status\":{\"state\":\"Succeeded\",\"backupName\":\"$(date +%Y%m%d)-mig-backup-set\",\"completed\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}}"
+        - assert:
+            file: 30-assert.yaml
+        # repo1's credentials Secret is no longer held or mounted anywhere
+        # once the migration completes, so the provider's orphan cleanup
+        # removes it, the same way it does for any other dropped repo.
+        - wait:
+            apiVersion: v1
+            kind: Secret
+            name: mig-pg-cluster-pgbackrest-repo1-creds
+            for:
+              deletion: {}
+
+    - name: delete-resources
+      try:
+        - script:
+            content: |
+              kubectl -n $NAMESPACE delete perconapgbackups.pgv2.percona.com,perconapgclusters.pgv2.percona.com,backup,instance --all --wait=false --ignore-not-found=true
+              for kind in perconapgbackups.pgv2.percona.com perconapgclusters.pgv2.percona.com backup instance; do
+                kubectl -n "$NAMESPACE" get "$kind" -o name 2>/dev/null | while read obj; do
+                  kubectl -n "$NAMESPACE" patch "$obj" --type=merge -p '{"metadata":{"finalizers":[]}}' || true
+                done
+              done
+        - wait:
+            apiVersion: pgv2.percona.com/v2
+            kind: PerconaPGBackup
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: pgv2.percona.com/v2
+            kind: PerconaPGCluster
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: backup.openeverest.io/v1alpha1
+            kind: Backup
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: core.openeverest.io/v1alpha1
+            kind: Instance
+            for:
+              deletion: {}
+
+    - name: cleanup-backup-infra
+      try:
+        - script:
+            content: |
+              kubectl -n $NAMESPACE delete backupstorage --all --ignore-not-found=true
+              kubectl -n $NAMESPACE delete secret/backup-storage-credentials --ignore-not-found=true
+        - wait:
+            apiVersion: backup.openeverest.io/v1alpha1
+            kind: BackupStorage
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: v1
+            kind: Secret
+            name: backup-storage-credentials
+            for:
+              deletion: {}
+

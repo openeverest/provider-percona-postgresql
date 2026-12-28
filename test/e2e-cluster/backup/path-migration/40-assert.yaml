@@ -1,0 +1,9 @@
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: pg-adopt
+status:
+  postgres:
+    ready: 1
+  pgbackrest:
+    (repos[?name == 'repo2'] | [0].stanzaCreated): true
