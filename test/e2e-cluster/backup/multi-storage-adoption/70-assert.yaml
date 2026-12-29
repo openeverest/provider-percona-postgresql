@@ -4,7 +4,7 @@ apiVersion: pgv2.percona.com/v2
 kind: PerconaPGCluster
 metadata:
   name: pg-multi
-  (annotations."openeverest.io/repo-slot-map"): '{"storage-a":2,"storage-b":3,"storage-c":0}'
+  (annotations."migration.openeverest.io/repo-slot-map"): '{"storage-a":2,"storage-b":3,"storage-c":0}'
   (annotations."openeverest.io/repo-path-migrations" || ''): ''
 spec:
   backups:

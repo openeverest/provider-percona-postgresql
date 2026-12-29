@@ -11,7 +11,7 @@ status:
         labels:
           openeverest_instance: pg-bindings
           openeverest_namespace: ($namespace)
-          openeverest_provider: provider-percona-postgresql
+          openeverest_provider: percona-postgresql
       metrics:
         - component: engine
           kind: postgresql

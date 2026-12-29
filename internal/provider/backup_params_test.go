@@ -112,7 +112,7 @@ func TestSyncBackupRejectsInvalidParameters(t *testing.T) {
 		},
 	}
 	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(instance, backup.DeepCopy()).Build()
-	c := controller.NewContext(context.Background(), k8sClient, instance, "provider-percona-postgresql")
+	c := controller.NewContext(context.Background(), k8sClient, instance, "percona-postgresql")
 
 	status, err := (&Provider{}).SyncBackup(c, backup)
 
@@ -142,7 +142,7 @@ func TestSyncRestoreRejectsInvalidParameters(t *testing.T) {
 		},
 	}
 	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(instance, restore.DeepCopy()).Build()
-	c := controller.NewContext(context.Background(), k8sClient, instance, "provider-percona-postgresql")
+	c := controller.NewContext(context.Background(), k8sClient, instance, "percona-postgresql")
 
 	status, err := (&Provider{}).SyncRestore(c, restore)
 
@@ -195,7 +195,7 @@ func TestSyncRestoreDoesNotRunFinishedRestore(t *testing.T) {
 			restore.Status.State = tc.state
 			restore.Status.Message = "recorded"
 			k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(instance, source, opBackup, restore).Build()
-			c := controller.NewContext(context.Background(), k8sClient, instance, "provider-percona-postgresql")
+			c := controller.NewContext(context.Background(), k8sClient, instance, "percona-postgresql")
 
 			status, err := (&Provider{}).SyncRestore(c, restore)
 

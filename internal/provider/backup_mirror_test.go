@@ -34,7 +34,7 @@ func TestMirrorScheduledBackup(t *testing.T) {
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "inst-0hc", Namespace: "default"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 			Backup: &corev1alpha1.InstanceBackupSpec{
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
 				Storages: []corev1alpha1.InstanceBackupStorage{{
@@ -109,7 +109,7 @@ func TestMirrorSkipsOnDemandBackup(t *testing.T) {
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "inst-pg", Namespace: "my-special-place"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 			Backup: &corev1alpha1.InstanceBackupSpec{
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
 			},
@@ -156,7 +156,7 @@ func TestMirrorSkipsReplicaCreateBackup(t *testing.T) {
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "inst-pg", Namespace: "my-special-place"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 			Backup:      &corev1alpha1.InstanceBackupSpec{ClassRef: apicommon.ObjectRef{Name: "pg"}},
 		},
 	}
@@ -205,7 +205,7 @@ func TestMirrorSkipsWhenNoSlotMap(t *testing.T) {
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "inst-pg", Namespace: "my-special-place"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 			Backup:      &corev1alpha1.InstanceBackupSpec{ClassRef: apicommon.ObjectRef{Name: "pg"}},
 		},
 	}
@@ -253,7 +253,7 @@ func TestMirrorScheduledBackupIncremental(t *testing.T) {
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "inst-0hc", Namespace: "default"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 			Backup: &corev1alpha1.InstanceBackupSpec{
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
 				Storages: []corev1alpha1.InstanceBackupStorage{{
@@ -752,7 +752,7 @@ func TestPruneUnreferencedStorages_RemovesOrphanedStorage(t *testing.T) {
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "default"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 			Backup: &corev1alpha1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
@@ -797,7 +797,7 @@ func TestPruneUnreferencedStorages_RemovesOrphanedStorage(t *testing.T) {
 		}).
 		Build()
 
-	c := controller.NewContext(context.Background(), k8sClient, instance, "provider-percona-postgresql")
+	c := controller.NewContext(context.Background(), k8sClient, instance, "percona-postgresql")
 
 	pruned, err := pruneUnreferencedStorages(c)
 	require.NoError(t, err)
@@ -826,7 +826,7 @@ func TestPruneUnreferencedStorages_NoPruneWhenAllReferenced(t *testing.T) {
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "default"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 			Backup: &corev1alpha1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
@@ -865,7 +865,7 @@ func TestPruneUnreferencedStorages_NoPruneWhenAllReferenced(t *testing.T) {
 		}).
 		Build()
 
-	c := controller.NewContext(context.Background(), k8sClient, instance, "provider-percona-postgresql")
+	c := controller.NewContext(context.Background(), k8sClient, instance, "percona-postgresql")
 
 	pruned, err := pruneUnreferencedStorages(c)
 	require.NoError(t, err)
@@ -889,7 +889,7 @@ func TestPruneUnreferencedStorages_KeepsPointInTimeDataSourceStorage(t *testing.
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg-clone", Namespace: "default"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 			DataSource: &backupv1alpha1.DataSource{
 				Type: backupv1alpha1.DataSourceTypePointInTime,
 				PointInTime: &backupv1alpha1.DataSourcePointInTime{
@@ -922,7 +922,7 @@ func TestPruneUnreferencedStorages_KeepsPointInTimeDataSourceStorage(t *testing.
 		}).
 		Build()
 
-	c := controller.NewContext(context.Background(), k8sClient, instance, "provider-percona-postgresql")
+	c := controller.NewContext(context.Background(), k8sClient, instance, "percona-postgresql")
 
 	pruned, err := pruneUnreferencedStorages(c)
 	require.NoError(t, err)
@@ -946,7 +946,7 @@ func TestPruneUnreferencedStorages_KeepsBackupDataSourceStorage(t *testing.T) {
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg-clone", Namespace: "default"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 			DataSource: &backupv1alpha1.DataSource{
 				Type:   backupv1alpha1.DataSourceTypeBackup,
 				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "src-backup"}},
@@ -983,7 +983,7 @@ func TestPruneUnreferencedStorages_KeepsBackupDataSourceStorage(t *testing.T) {
 		}).
 		Build()
 
-	c := controller.NewContext(context.Background(), k8sClient, instance, "provider-percona-postgresql")
+	c := controller.NewContext(context.Background(), k8sClient, instance, "percona-postgresql")
 
 	pruned, err := pruneUnreferencedStorages(c)
 	require.NoError(t, err)
@@ -1006,7 +1006,7 @@ func TestPruneUnreferencedStorages_WaitsWhenBackupDataSourceNotFoundYet(t *testi
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg-clone", Namespace: "default"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 			DataSource: &backupv1alpha1.DataSource{
 				Type:   backupv1alpha1.DataSourceTypeBackup,
 				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "missing-backup"}},
@@ -1029,7 +1029,7 @@ func TestPruneUnreferencedStorages_WaitsWhenBackupDataSourceNotFoundYet(t *testi
 		}).
 		Build()
 
-	c := controller.NewContext(context.Background(), k8sClient, instance, "provider-percona-postgresql")
+	c := controller.NewContext(context.Background(), k8sClient, instance, "percona-postgresql")
 
 	pruned, err := pruneUnreferencedStorages(c)
 	require.NoError(t, err)
@@ -1050,7 +1050,7 @@ func TestAutoRegisterStorage_RegistersNewStorage(t *testing.T) {
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "default"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 			Backup: &corev1alpha1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
@@ -1076,7 +1076,7 @@ func TestAutoRegisterStorage_RegistersNewStorage(t *testing.T) {
 		WithObjects(instance, backupStorage).
 		Build()
 
-	c := controller.NewContext(context.Background(), k8sClient, instance, "provider-percona-postgresql")
+	c := controller.NewContext(context.Background(), k8sClient, instance, "percona-postgresql")
 
 	// Auto-register should succeed.
 	registered, err := autoRegisterStorage(c, "new-storage")
@@ -1102,7 +1102,7 @@ func TestAutoRegisterStorage_SkipsWhenBackupStorageNotFound(t *testing.T) {
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "default"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 			Backup: &corev1alpha1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
@@ -1120,7 +1120,7 @@ func TestAutoRegisterStorage_SkipsWhenBackupStorageNotFound(t *testing.T) {
 		WithObjects(instance).
 		Build()
 
-	c := controller.NewContext(context.Background(), k8sClient, instance, "provider-percona-postgresql")
+	c := controller.NewContext(context.Background(), k8sClient, instance, "percona-postgresql")
 
 	// No BackupStorage named "nonexistent" → should return false without error.
 	registered, err := autoRegisterStorage(c, "nonexistent")
@@ -1141,7 +1141,7 @@ func TestAutoRegisterStorage_RespectsMaxRepos(t *testing.T) {
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "default"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 			Backup: &corev1alpha1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
@@ -1165,7 +1165,7 @@ func TestAutoRegisterStorage_RespectsMaxRepos(t *testing.T) {
 		WithObjects(instance, backupStorage).
 		Build()
 
-	c := controller.NewContext(context.Background(), k8sClient, instance, "provider-percona-postgresql")
+	c := controller.NewContext(context.Background(), k8sClient, instance, "percona-postgresql")
 
 	// All 4 slots full — should return an error.
 	registered, err := autoRegisterStorage(c, "s5")

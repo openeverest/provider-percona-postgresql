@@ -3,7 +3,7 @@ apiVersion: pgv2.percona.com/v2
 kind: PerconaPGCluster
 metadata:
   name: pg-staged
-  (annotations."openeverest.io/repo-slot-map"): '{"storage-a":3,"storage-b":0,"storage-c":1}'
+  (annotations."migration.openeverest.io/repo-slot-map"): '{"storage-a":3,"storage-b":0,"storage-c":1}'
   (annotations."openeverest.io/repo-path-migrations" || ''): ''
 spec:
   backups:

@@ -19,5 +19,5 @@ kind: ValidatingWebhookConfiguration
 metadata:
   name: provider-percona-postgresql.openeverest.io
 webhooks:
-  - name: instances.provider-percona-postgresql.openeverest.io
+  - name: instances.percona-postgresql.openeverest.io
     failurePolicy: Ignore

@@ -34,7 +34,7 @@ func TestPMMAdminParamsLabelTheInstance(t *testing.T) {
 	t.Parallel()
 
 	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "db"}}
-	c := controller.NewContext(t.Context(), nil, in, "provider-percona-postgresql")
+	c := controller.NewContext(t.Context(), nil, in, "percona-postgresql")
 
 	assert.Equal(t,
 		"--custom-labels=namespace=db,core_openeverest_io_instance=my-pg",

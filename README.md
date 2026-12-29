@@ -33,7 +33,7 @@ flowchart LR
 ```
 
 The provider watches `Instance` resources whose `spec.providerRef.name` is
-`provider-percona-postgresql`, and reports workload health back onto `Instance.status`. It
+`percona-postgresql`, and reports workload health back onto `Instance.status`. It
 never manages pods directly — all lifecycle work is delegated to the operator.
 
 ## Compatibility
@@ -130,7 +130,7 @@ Uninstalling the chart does **not** delete running `Instance` resources or their
 Verify that the provider registered itself:
 
 ```bash
-kubectl get providers.core.openeverest.io provider-percona-postgresql
+kubectl get providers.core.openeverest.io percona-postgresql
 ```
 
 Create an instance:
@@ -142,7 +142,7 @@ metadata:
   name: my-instance
 spec:
   providerRef:
-    name: provider-percona-postgresql
+    name: percona-postgresql
   components:
     engine:
       type: postgresql
@@ -323,7 +323,7 @@ kubectl delete pvc,secret -n <namespace> -l postgres-operator.crunchydata.com/cl
 - **Chart values:** [charts/provider-percona-postgresql/values.yaml](charts/provider-percona-postgresql/values.yaml)
 - **Instance parameters:** per-component and per-topology `parameters` schemas, defined under
   [definition/](definition/) and published on the `Provider` resource
-  (`kubectl get provider provider-percona-postgresql -o yaml`). The provider rejects an
+  (`kubectl get provider percona-postgresql -o yaml`). The provider rejects an
   Instance that does not match them, and the UI checks the form against them as you type.
   Instance, component, topology and backup parameters are described in the
   [Parameter reference](docs/reference.md).
@@ -664,7 +664,7 @@ kubectl logs -n everest-system deploy/provider-percona-postgresql -f
 | `Instance` not `Ready`, reason `ValidationFailed` | `kubectl describe instance <name>` Events and the `Ready` condition's message, then the provider logs |
 | `Instance` `Stalled` | The `Ready` condition's reason and message: see [Status](#status) for the reasons this provider reports |
 | No `Provider` resource in the cluster | Is the chart installed? Check the provider deployment logs |
-| `Instance` ignored entirely | `spec.providerRef.name` must be `provider-percona-postgresql` |
+| `Instance` ignored entirely | `spec.providerRef.name` must be `percona-postgresql` |
 | `PerconaPGCluster` created but no pods | Inspect the `PerconaPGCluster` status — the failure is upstream in the operator |
 | Point-in-time `Restore` `Failed` with "Restore ... started at ..., after the target" | An earlier in-place `Restore` of the `Instance` started after the target time and created a newer timeline. A recovery to the target would follow that timeline and miss the data at the target, so the provider refuses it. The check only sees `Restore` objects that still exist: if the earlier `Restore` was deleted, the recovery is not refused and can return the wrong data ([#104](https://github.com/openeverest/provider-percona-postgresql/issues/104)) |
 

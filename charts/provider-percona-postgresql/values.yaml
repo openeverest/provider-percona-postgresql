@@ -99,7 +99,7 @@ affinity: {}
 
 provider:
   # -- The name to register for the Provider custom resource
-  name: provider-percona-postgresql
+  name: percona-postgresql
   # -- Short identifier for the provider, used in resource names such as the
   # presets' ('<shortName>-<preset name>')
   shortName: pg
@@ -122,7 +122,7 @@ presets:
     default: true
     spec:
       providerRef:
-        name: provider-percona-postgresql
+        name: percona-postgresql
       topology:
         type: cluster
       components:

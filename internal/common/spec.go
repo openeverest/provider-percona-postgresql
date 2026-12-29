@@ -3,7 +3,7 @@ package common
 
 const (
 	// ProviderName is the canonical name of this provider.
-	ProviderName = "provider-percona-postgresql"
+	ProviderName = "percona-postgresql"
 
 	ComponentEngine = "engine"
 	ComponentProxy  = "proxy"

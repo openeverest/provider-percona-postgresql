@@ -8,7 +8,7 @@ metadata:
   name: my-database-custom-config
 spec:
   providerRef:
-    name: provider-percona-postgresql
+    name: percona-postgresql
   components:
     engine:
       type: postgresql

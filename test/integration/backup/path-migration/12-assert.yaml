@@ -2,7 +2,7 @@ apiVersion: pgv2.percona.com/v2
 kind: PerconaPGCluster
 metadata:
   name: mig-pg-cluster
-  (annotations."openeverest.io/repo-slot-map"): '{"test-storage-s3":1}'
+  (annotations."migration.openeverest.io/repo-slot-map"): '{"test-storage-s3":1}'
   (annotations."openeverest.io/repo-path-migrations"): '[{"slot":0,"storage":"test-storage-s3"}]'
 spec:
   backups:
