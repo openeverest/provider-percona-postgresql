@@ -256,7 +256,7 @@ func monitorRoleJob(c *controller.Context, cluster *pgv2.PerconaPGCluster, actio
 }
 
 func monitorRoleEnv(c *controller.Context, enable bool) []corev1.EnvVar {
-	adminSecret := c.Name() + "-pguser-" + defaultUsername
+	adminSecret := postgresUserSecret(c.Name())
 	env := []corev1.EnvVar{
 		{Name: "PGHOST", ValueFrom: secretKeySelector(adminSecret, "host")},
 		{Name: "PGPORT", ValueFrom: secretKeySelector(adminSecret, "port")},

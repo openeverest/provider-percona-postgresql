@@ -204,7 +204,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 		cluster.Spec.PostgresVersion = parsedMajor
 	}
 	existingImage := live.Spec.Image
-	existingUserSecretName := explicitPostgresUserSecretName(live)
+	liveUserSecretName := explicitPostgresUserSecretName(live)
 	if live.Spec.LogCollector != nil {
 		existingLogCollectorImage = live.Spec.LogCollector.Image
 	}
@@ -305,7 +305,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if cluster.Spec.Proxy != nil && cluster.Spec.Proxy.PGBouncer != nil {
 		cluster.Spec.Proxy.PGBouncer.ExposeSuperusers = true
 	}
-	applyUsers(cluster, existingUserSecretName)
+	applyUsers(cluster, liveUserSecretName)
 	if err := configureMetricsExporters(c, cluster); err != nil {
 		return err
 	}
@@ -419,7 +419,7 @@ func postgresUserSecretName(cluster *pgv2.PerconaPGCluster) string {
 	if name := explicitPostgresUserSecretName(cluster); name != "" {
 		return name
 	}
-	return cluster.Name + "-pguser-" + defaultUsername
+	return postgresUserSecret(cluster.Name)
 }
 
 // applyEngineSizing sets the replicas, resources and data volume of the
