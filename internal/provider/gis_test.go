@@ -134,7 +134,7 @@ func gisTestContext(t *testing.T, maintenance *corev1alpha1.MaintenanceSpec) *co
 	t.Helper()
 	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
 	in.Spec.Maintenance = maintenance
-	return controller.NewContext(t.Context(), nil, in, "provider-percona-postgresql")
+	return controller.NewContext(t.Context(), nil, in, "percona-postgresql")
 }
 
 // gisLiveCluster returns a PerconaPGCluster with replicas engine replicas,
@@ -265,7 +265,7 @@ func TestApplyGISInitSQL(t *testing.T) {
 		t.Parallel()
 		cluster := &pgv2.PerconaPGCluster{}
 		in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
-		c := controller.NewContext(t.Context(), nil, in, "provider-percona-postgresql")
+		c := controller.NewContext(t.Context(), nil, in, "percona-postgresql")
 		require.NoError(t, applyGISInitSQL(c, cluster, false, true))
 		assert.Nil(t, cluster.Spec.DatabaseInitSQL)
 	})
@@ -274,7 +274,7 @@ func TestApplyGISInitSQL(t *testing.T) {
 		t.Parallel()
 		cluster := &pgv2.PerconaPGCluster{}
 		in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
-		c := controller.NewContext(t.Context(), nil, in, "provider-percona-postgresql")
+		c := controller.NewContext(t.Context(), nil, in, "percona-postgresql")
 		require.NoError(t, applyGISInitSQL(c, cluster, true, false))
 		assert.Nil(t, cluster.Spec.DatabaseInitSQL, "must not race the still-rolling-out pods")
 	})
@@ -288,7 +288,7 @@ func TestApplyGISInitSQL(t *testing.T) {
 
 		in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
 		k8s := fake.NewClientBuilder().WithScheme(scheme).WithObjects(in).Build()
-		c := controller.NewContext(t.Context(), k8s, in, "provider-percona-postgresql")
+		c := controller.NewContext(t.Context(), k8s, in, "percona-postgresql")
 
 		cluster := &pgv2.PerconaPGCluster{}
 		require.NoError(t, applyGISInitSQL(c, cluster, true, true))
@@ -319,7 +319,7 @@ func TestEngineImageRolledOut(t *testing.T) {
 		for _, p := range pods {
 			builder = builder.WithObjects(p)
 		}
-		return controller.NewContext(t.Context(), builder.Build(), in, "provider-percona-postgresql")
+		return controller.NewContext(t.Context(), builder.Build(), in, "percona-postgresql")
 	}
 
 	podWithImage := func(name, image string) *corev1.Pod {

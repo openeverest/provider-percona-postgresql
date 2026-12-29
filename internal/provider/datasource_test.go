@@ -104,7 +104,7 @@ func (f seedingFixture) ctx(instance *corev1alpha1.Instance, extra ...client.Obj
 		objects = append(objects, obj.DeepCopyObject().(client.Object))
 	}
 	k8sClient := fake.NewClientBuilder().WithScheme(f.scheme).WithObjects(objects...).Build()
-	return controller.NewContext(context.Background(), k8sClient, instance, "provider-percona-postgresql")
+	return controller.NewContext(context.Background(), k8sClient, instance, "percona-postgresql")
 }
 
 func seededInstance(ds *backupv1alpha1.DataSource) *corev1alpha1.Instance {

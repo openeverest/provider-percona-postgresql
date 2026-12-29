@@ -173,7 +173,7 @@ rules:
 - apiGroups:
   - core.openeverest.io
   resourceNames:
-  - provider-percona-postgresql
+  - percona-postgresql
   resources:
   - providers/status
   verbs:

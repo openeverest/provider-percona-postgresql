@@ -6,7 +6,7 @@ kind: MonitoringClass
 metadata:
   name: pmm-it
 spec:
-  controllerName: test.openeverest.io/provider-percona-postgresql-it
+  controllerName: test.openeverest.io/percona-postgresql-it
   providerManaged:
     integration: pmm
     agentImage: "percona/pmm-client:3.8.0"
@@ -55,7 +55,7 @@ kind: MonitoringClass
 metadata:
   name: prometheus-it
 spec:
-  controllerName: test.openeverest.io/provider-percona-postgresql-it
+  controllerName: test.openeverest.io/percona-postgresql-it
   extensionManaged:
     requires:
       metrics: true
@@ -76,7 +76,7 @@ kind: MonitoringClass
 metadata:
   name: victoriametrics-it
 spec:
-  controllerName: test.openeverest.io/provider-percona-postgresql-it
+  controllerName: test.openeverest.io/percona-postgresql-it
   extensionManaged:
     requires:
       metrics: true

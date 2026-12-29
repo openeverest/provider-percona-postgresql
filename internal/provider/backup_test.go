@@ -30,7 +30,7 @@ func TestResolvePointInTimeSource(t *testing.T) {
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg-prod", Namespace: "everest"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 			Backup: &corev1alpha1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
@@ -82,7 +82,7 @@ func TestResolvePointInTimeSource(t *testing.T) {
 				return []string{obj.(*backupv1alpha1.Restore).Spec.InstanceRef.Name}
 			}).
 			Build()
-		return controller.NewContext(context.Background(), k8sClient, inst, "provider-percona-postgresql")
+		return controller.NewContext(context.Background(), k8sClient, inst, "percona-postgresql")
 	}
 
 	t.Run("date target maps storage to repo and emits offset", func(t *testing.T) {
@@ -312,7 +312,7 @@ func TestResolveBackupSource(t *testing.T) {
 			copies[i] = obj.DeepCopyObject().(client.Object)
 		}
 		k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(copies...).Build()
-		return controller.NewContext(context.Background(), k8sClient, destInstance.DeepCopy(), "provider-percona-postgresql")
+		return controller.NewContext(context.Background(), k8sClient, destInstance.DeepCopy(), "percona-postgresql")
 	}
 
 	t.Run("same instance pins backup set", func(t *testing.T) {
@@ -358,7 +358,7 @@ func TestImmutableBackupSpecChangeMessage(t *testing.T) {
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg-prod", Namespace: "everest"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 			Backup: &corev1alpha1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
@@ -382,7 +382,7 @@ func TestImmutableBackupSpecChangeMessage(t *testing.T) {
 			WithScheme(scheme).
 			WithObjects(instance.DeepCopy(), pgCluster.DeepCopy()).
 			Build()
-		return controller.NewContext(context.Background(), k8sClient, instance.DeepCopy(), "provider-percona-postgresql")
+		return controller.NewContext(context.Background(), k8sClient, instance.DeepCopy(), "percona-postgresql")
 	}
 	repo1 := "repo1"
 	backup := &backupv1alpha1.Backup{

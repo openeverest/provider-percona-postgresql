@@ -4,7 +4,7 @@ metadata:
   name: pg-adopt
 spec:
   providerRef:
-    name: provider-percona-postgresql
+    name: percona-postgresql
   backup:
     enabled: true
     classRef:

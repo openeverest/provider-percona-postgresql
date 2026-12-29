@@ -52,13 +52,13 @@ spec:
             content: |
               set -e
               image() {
-                kubectl get providers.core.openeverest.io/provider-percona-postgresql -o json |
+                kubectl get providers.core.openeverest.io/percona-postgresql -o json |
                   jq -er --arg t "$1" '.spec.componentTypes[$t] | .defaultVersion as $v | .versions[] | select(.version == $v) | .image'
               }
               PG_IMAGE="$(image postgresql)"
               PG_MAJOR="${PG_IMAGE##*:}"
               PG_MAJOR="${PG_MAJOR%%.*}"
-              kubectl apply -n "${NAMESPACE}" --server-side --field-manager=provider-provider-percona-postgresql -f - <<YAML
+              kubectl apply -n "${NAMESPACE}" --server-side --field-manager=provider-percona-postgresql -f - <<YAML
               apiVersion: pgv2.percona.com/v2
               kind: PerconaPGCluster
               metadata:

@@ -4,7 +4,7 @@ metadata:
   name: orders
 spec:
   providerRef:
-    name: provider-percona-postgresql
+    name: percona-postgresql
   topology:
     type: cluster
   components:

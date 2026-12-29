@@ -5,7 +5,7 @@ metadata:
   name: my-database-simple
 spec:
   providerRef:
-    name: provider-percona-postgresql
+    name: percona-postgresql
   components:
     engine:
       type: postgresql

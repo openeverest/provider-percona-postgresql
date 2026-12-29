@@ -17,7 +17,7 @@ package provider
 // OpenEverest supports its contract version, then records that version on
 // this provider's Provider):
 // +kubebuilder:rbac:groups=apiextensions.k8s.io,resources=customresourcedefinitions,resourceNames=providers.core.openeverest.io,verbs=get
-// +kubebuilder:rbac:groups=core.openeverest.io,resources=providers/status,resourceNames=provider-percona-postgresql,verbs=patch
+// +kubebuilder:rbac:groups=core.openeverest.io,resources=providers/status,resourceNames=percona-postgresql,verbs=patch
 
 // =============================================================================
 // PROVIDER-SPECIFIC RBAC — Add markers for your operator's resources.
