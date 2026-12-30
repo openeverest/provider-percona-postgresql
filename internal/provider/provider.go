@@ -367,7 +367,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 		return err
 	}
 
-	if err := c.Apply(cluster); err != nil {
+	if err := applyCluster(c, cluster); err != nil {
 		return err
 	}
 

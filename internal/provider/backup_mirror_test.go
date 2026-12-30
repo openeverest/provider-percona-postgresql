@@ -1247,6 +1247,15 @@ func backupInstance(storages ...string) *oecorev1.Instance {
 // BackupClass, the s3 BackupStorageClass and the Provider.
 func newRepoTestContext(t *testing.T, in *oecorev1.Instance, objs ...client.Object) *controller.Context {
 	t.Helper()
+	s, fixtures := repoTestFixtures(t)
+	k8s := fake.NewClientBuilder().WithScheme(s).WithObjects(append(objs, fixtures...)...).Build()
+	return controller.NewContext(t.Context(), k8s, in, common.ProviderName)
+}
+
+// repoTestFixtures returns the scheme of newRepoTestContext's client and the
+// objects it adds to it.
+func repoTestFixtures(t *testing.T) (*runtime.Scheme, []client.Object) {
+	t.Helper()
 	s := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(s))
 	require.NoError(t, oecorev1.AddToScheme(s))
@@ -1274,8 +1283,7 @@ func newRepoTestContext(t *testing.T, in *oecorev1.Instance, objs ...client.Obje
 	storageClass := &backupv1.BackupStorageClass{
 		ObjectMeta: metav1.ObjectMeta{Name: s3.ClassName, UID: repoTestStorageClassUID, Generation: 1},
 	}
-	k8s := fake.NewClientBuilder().WithScheme(s).WithObjects(append(objs, class, storageClass, provider)...).Build()
-	return controller.NewContext(t.Context(), k8s, in, common.ProviderName)
+	return s, []client.Object{class, storageClass, provider}
 }
 
 // liveBackupCluster returns the PerconaPGCluster pg with the slot map slots

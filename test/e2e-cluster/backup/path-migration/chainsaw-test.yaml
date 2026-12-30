@@ -47,8 +47,11 @@ spec:
         - assert:
             file: 10-assert.yaml
 
-    # Applied as the provider's field manager: the v1-to-v2 migration tool
-    # hands it v1's fields before it creates the Instance.
+    # Created as OpenEverest v1's everest-operator does, an Update manager
+    # that keeps owning what it set: the v1-to-v2 migration tool gives the
+    # provider only the fields v2 doesn't render, and repo1 is one v2
+    # renders, verbatim, until the storage has moved. The provider has to
+    # remove it all the same once the migration completes.
     - name: create-v1-cluster
       try:
         - script:
@@ -61,7 +64,7 @@ spec:
               PG_IMAGE="$(image postgresql)"
               PG_MAJOR="${PG_IMAGE##*:}"
               PG_MAJOR="${PG_MAJOR%%.*}"
-              kubectl apply -n "${NAMESPACE}" --server-side --field-manager=provider-percona-postgresql -f - <<YAML
+              kubectl create -n "${NAMESPACE}" --field-manager=everest-operator -f - <<YAML
               apiVersion: pgv2.percona.com/v2
               kind: PerconaPGCluster
               metadata:
