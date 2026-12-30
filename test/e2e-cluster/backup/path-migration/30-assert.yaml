@@ -1,0 +1,20 @@
+# The storage moved to repo2. repo1 is still v1's: same path, and v1's own
+# credentials Secret still mounted, without which pgBackRest can't reach it.
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: pg-adopt
+  (annotations."openeverest.io/repo-slot-map"): '{"seaweedfs-storage":1}'
+  (annotations."openeverest.io/repo-path-migrations"): '[{"slot":0,"storage":"seaweedfs-storage"}]'
+spec:
+  backups:
+    enabled: true
+    pgbackrest:
+      global:
+        repo1-path: (join('/', ['', 'v1', $namespace, 'pg-adopt']))
+        (starts_with("repo2-path" || '', join('/', ['', 'backups', $namespace, 'pg-adopt', '']))): true
+        (ends_with("repo2-path" || '', '/seaweedfs-storage')): true
+      (repos[?name == 'repo1'] | length(@)): 1
+      (repos[?name == 'repo2'] | length(@)): 1
+      (configuration[?secret.name == 'pg-adopt-pgbackrest-secrets'] | length(@)): 1
+      (configuration[?secret.name == 'pg-adopt-pgbackrest-repo2-creds'] | length(@)): 1

@@ -1,13 +1,5 @@
 # Percona Distribution for PostgreSQL Provider
 
-> [!WARNING]
-> **Pre-alpha.** OpenEverest v2 and this provider are under active development. CRD schemas,
-> chart values and defaults change frequently, including in breaking ways, and there is no
-> supported upgrade path between versions yet. Not for production use.
-
-<!-- Remove the pre-alpha banner and the status badge at v2 GA. -->
-
-[![Status](https://img.shields.io/badge/status-pre--alpha-orange)](https://github.com/openeverest/openeverest)
 [![CI](https://github.com/openeverest/provider-percona-postgresql/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/openeverest/provider-percona-postgresql/actions/workflows/ci.yaml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/openeverest/provider-percona-postgresql.svg)](https://pkg.go.dev/github.com/openeverest/provider-percona-postgresql)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
@@ -48,7 +40,8 @@ never manages pods directly — all lifecycle work is delegated to the operator.
 
 | provider-percona-postgresql | OpenEverest | Percona Operator for PostgreSQL | Kubernetes |
 |---|---|---|---|
-| `0.8.x` | `2.0.0-alpha.2` | `3.1.x` | `1.32` – `1.34` |
+| `0.9.x` | `2.0.0-alpha.2` | `3.1.x` | `1.35`+ |
+| `0.8.x` | `2.0.0-alpha.2` | `3.1.x` | `1.35`+ |
 | `0.7.x` | `2.0.0-alpha.1` | `3.1.x` | `1.32` – `1.34` |
 | `0.6.x` | `2.0.0-dev.4` | `3.0.x` | `1.30` – `1.34` |
 | `0.5.x` | `2.0.0-dev.4` | `3.0.x` | `1.30` – `1.34` |
@@ -93,7 +86,7 @@ The provider chart is published as an OCI artifact to GitHub Container Registry:
 ```bash
 helm install provider-percona-postgresql \
   oci://ghcr.io/openeverest/charts/provider-percona-postgresql \
-  --version 0.8.0 \
+  --version 0.9.0 \
   --namespace everest-system
 ```
 
@@ -126,7 +119,7 @@ Upgrade and uninstall:
 
 ```bash
 helm upgrade provider-percona-postgresql \
-  oci://ghcr.io/openeverest/charts/provider-percona-postgresql --version 0.8.0
+  oci://ghcr.io/openeverest/charts/provider-percona-postgresql --version 0.9.0
 helm uninstall provider-percona-postgresql --namespace everest-system
 ```
 
@@ -168,6 +161,8 @@ spec:
 
 Component names are defined by this provider — see [definition/provider.yaml](definition/provider.yaml).
 `proxy` is required in the `cluster` topology; use `replicas: 0` to run without pgBouncer.
+PgBouncer drops a server connection that has been silent for about 15 seconds, so after a node is
+lost clients reconnect to the new primary instead of waiting on the old one.
 `components.engine.storage.size` is required: capacity has no default. The rest of the shape
 does: an Instance that leaves `replicas` unset runs 2 PostgreSQL instances and 2 pgBouncer pods.
 An Instance with no `resources` runs without requests or limits; `resources: {}` is the same.
@@ -246,31 +241,37 @@ The operator publishes no error messages in its status, only the conditions abov
 <!-- BEGIN GENERATED: versions -->
 | Version bundle | Default | postgresql | pgbouncer |
 |---|---|---|---|
-| `18.7.1-2` | ✅ | `18.7.1-2` | `1.26.1-2` |
+| `18.7.1-4` | ✅ | `18.7.1-4` | `1.26.2-6` |
+| `19.0.1-4` | | `19.0.1-4` | `1.26.2-6` |
 | `19.0.1-2` | | `19.0.1-2` | `1.26.1-2` |
+| `18.7.1-2` | | `18.7.1-2` | `1.26.1-2` |
 | `18.6.1-3` | | `18.6.1-3` | `1.25.2-8` |
 | `18.6.1-1` | | `18.6.1-1` | `1.26.1-2` |
 | `18.4-1` | | `18.4-1` | `1.26.1-2` |
 | `18.3-1` | | `18.3-1` | `1.26.1-2` |
 | `18.1-3` | | `18.1-3` | `1.26.1-2` |
+| `17.12.1-4` | | `17.12.1-4` | `1.26.2-6` |
 | `17.12.1-2` | | `17.12.1-2` | `1.26.1-2` |
 | `17.11.1-3` | | `17.11.1-3` | `1.25.2-8` |
 | `17.11.1-1` | | `17.11.1-1` | `1.26.1-2` |
 | `17.10-1` | | `17.10-1` | `1.26.1-2` |
 | `17.9-1` | | `17.9-1` | `1.26.1-2` |
 | `17.7-2` | | `17.7-2` | `1.26.1-2` |
+| `16.16-4` | | `16.16-4` | `1.26.2-6` |
 | `16.16-2` | | `16.16-2` | `1.26.1-2` |
 | `16.15-3` | | `16.15-3` | `1.25.2-8` |
 | `16.15-1` | | `16.15-1` | `1.26.1-2` |
 | `16.14-1` | | `16.14-1` | `1.26.1-2` |
 | `16.13-1` | | `16.13-1` | `1.26.1-2` |
 | `16.11-2` | | `16.11-2` | `1.26.1-2` |
+| `15.20-4` | | `15.20-4` | `1.26.2-6` |
 | `15.20-2` | | `15.20-2` | `1.26.1-2` |
 | `15.19-3` | | `15.19-3` | `1.25.2-8` |
 | `15.19-1` | | `15.19-1` | `1.26.1-2` |
 | `15.18-1` | | `15.18-1` | `1.26.1-2` |
 | `15.17-1` | | `15.17-1` | `1.26.1-2` |
 | `15.15-2` | | `15.15-2` | `1.26.1-2` |
+| `14.25-4` | | `14.25-4` | `1.26.2-6` |
 | `14.25-2` | | `14.25-2` | `1.26.1-2` |
 | `14.24-3` | | `14.24-3` | `1.25.2-8` |
 | `14.24-1` | | `14.24-1` | `1.26.1-2` |
@@ -283,6 +284,39 @@ Source of truth: [definition/versions.yaml](definition/versions.yaml).
 
 PostgreSQL major-version upgrades require a dump/restore or the operator's upgrade job — they
 are not a simple `spec.version` bump. Minor upgrades within a major version are rolling.
+
+## Data retention
+
+Deleting an `Instance` deletes its data volumes (the PersistentVolumeClaims) and database
+user `Secret`s. To keep them, set `storageReclaimPolicy` on the engine ("Data on deletion"
+in the UI):
+
+```yaml
+spec:
+  components:
+    engine:
+      parameters:
+        storageReclaimPolicy: Retain # default: Delete
+```
+
+It covers every data volume, including a local pgBackRest repository, and can be changed
+on a running Instance any time before it is deleted.
+
+To start again on kept data, create an `Instance` with the same name in the same namespace:
+the operator reattaches the volumes and keeps the passwords from the retained `Secret`s.
+
+- Use the same PostgreSQL major version and storage class, storage no smaller than before,
+  and at least as many engine replicas. Leave `spec.dataSource` unset.
+- Volumes left behind by an earlier scale-down are reused too and may hold older data.
+  Delete them before re-creating the Instance.
+- TLS certificates and the CA generated by the operator are not kept. Clients that pinned
+  the old CA need the new one.
+
+Kept volumes and `Secret`s are yours to remove once you no longer need them:
+
+```bash
+kubectl delete pvc,secret -n <namespace> -l postgres-operator.crunchydata.com/cluster=<name>
+```
 
 ## Configuration
 

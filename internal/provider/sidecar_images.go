@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -33,6 +34,21 @@ func gatedSidecarImage(c *controller.Context, severity controller.MaintenanceSev
 		return existingImage
 	}
 	return desiredImage
+}
+
+// gatedPGBackRestImage resolves the pgBackRest image through
+// gatedSidecarImage while live has backups enabled. While they are disabled
+// the operator adds no pgBackRest container to any pod, whatever the replica
+// count, so changing the image restarts nothing and there is nothing to
+// approve. Only live counts, not the desired spec: enabling backups rolls the
+// pods to add the containers anyway, so they should start on desiredImage
+// rather than need a second restart later.
+func gatedPGBackRestImage(c *controller.Context, live *pgv2.PerconaPGCluster, desiredImage string) string {
+	// The operator treats an unset spec.backups.enabled as enabled.
+	if enabled := live.Spec.Backups.Enabled; enabled != nil && !*enabled {
+		return desiredImage
+	}
+	return gatedSidecarImage(c, engineRestartSeverity(live), "pgBackRest", live.Spec.Backups.PGBackRest.Image, desiredImage)
 }
 
 // existingContainerImage returns the image of the container named name in

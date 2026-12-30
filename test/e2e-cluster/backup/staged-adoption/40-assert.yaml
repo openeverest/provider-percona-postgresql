@@ -1,0 +1,16 @@
+# Both storages still have a repo that is going away, so their backups wait.
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Backup
+metadata:
+  name: pg-staged-backup-b
+status:
+  state: Pending
+  message: Waiting for storage "storage-b" to move to another repo
+---
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Backup
+metadata:
+  name: pg-staged-backup-c
+status:
+  state: Pending
+  message: Waiting for storage "storage-c" to move to another repo

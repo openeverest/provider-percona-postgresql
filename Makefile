@@ -41,7 +41,7 @@ CHART_DIR ?= charts/provider-percona-postgresql
 K3D_CLUSTER_NAME ?= provider-percona-postgresql-test
 
 # PG operator version used for CRD installation in CI
-PG_OPERATOR_VERSION ?= 3.1.1
+PG_OPERATOR_VERSION ?= 3.1.2
 
 # PG operator replicas to deploy alongside the provider in integration envs.
 PG_OPERATOR_REPLICA_COUNT ?= 1
@@ -195,6 +195,10 @@ test-integration-backup: ## Run backup integration tests.
 test-integration-backup-datasource: ## Run backup datasource integration tests.
 	. ./test/vars.sh && chainsaw test --config ./test/integration/.chainsaw.yaml ./test/integration/backup/datasource
 
+.PHONY: test-integration-backup-path-migration
+test-integration-backup-path-migration: ## Run backup repo path migration integration tests.
+	. ./test/vars.sh && chainsaw test --config ./test/integration/.chainsaw.yaml ./test/integration/backup/path-migration
+
 .PHONY: test-integration-env-up
 test-integration-env-up: openeverest-checkout ## Bootstrap the local environment for integration tests.
 	$(MAKE) k3d-cluster-up
@@ -233,6 +237,18 @@ test-e2e: ## Run Playwright E2E tests against a running Everest UI (http://local
 test-e2e-cluster: ## Run E2E cluster tests (requires PG operator).
 	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster
 
+.PHONY: test-e2e-cluster-backup-path-migration
+test-e2e-cluster-backup-path-migration: ## Run the backup repo path migration e2e-cluster test (requires a running PG operator).
+	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/backup/path-migration
+
+.PHONY: test-e2e-cluster-backup-multi-storage-adoption
+test-e2e-cluster-backup-multi-storage-adoption: ## Run the multi-storage v1 adoption e2e-cluster test (requires a running PG operator).
+	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/backup/multi-storage-adoption
+
+.PHONY: test-e2e-cluster-backup-staged-adoption
+test-e2e-cluster-backup-staged-adoption: ## Run the e2e-cluster test that adopts a v1 cluster with the most storages (requires a running PG operator).
+	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/backup/staged-adoption
+
 .PHONY: test-e2e-cluster-datasource-backup
 test-e2e-cluster-datasource-backup: ## Run backup datasource e2e-cluster test (requires a running PG operator).
 	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/datasource/backup
@@ -252,6 +268,10 @@ test-e2e-cluster-core-tls-issuer: ## Run the bring-your-own-CA TLS e2e-cluster t
 .PHONY: test-e2e-cluster-core-version-bundle
 test-e2e-cluster-core-version-bundle: ## Run the non-default version bundle e2e-cluster test (requires a running PG operator).
 	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/core/version-bundle
+
+.PHONY: test-e2e-cluster-core-reclaim-policy
+test-e2e-cluster-core-reclaim-policy: ## Run the storageReclaimPolicy e2e-cluster test (requires a running PG operator).
+	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/core/reclaim-policy
 
 .PHONY: load-image
 load-image: ## Import the provider image (IMG) into the k3d cluster.

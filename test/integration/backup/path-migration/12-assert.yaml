@@ -1,0 +1,35 @@
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: mig-pg-cluster
+  (annotations."openeverest.io/repo-slot-map"): '{"test-storage-s3":1}'
+  (annotations."openeverest.io/repo-path-migrations"): '[{"slot":0,"storage":"test-storage-s3"}]'
+spec:
+  backups:
+    enabled: true
+    pgbackrest:
+      global:
+        # repo1 (the storage's original, already-archiving slot) must still
+        # carry the stale path injected in the previous step, untouched:
+        # this is the fix for
+        # https://github.com/openeverest/provider-percona-postgresql/issues/173,
+        # which rewriting it in place while WAL archiving is active can
+        # corrupt.
+        repo1-path: /legacy/v1-style/stale-path
+        # test-storage-s3 itself now renders on the new, free slot (repo2),
+        # at its real, current path.
+        (starts_with("repo2-path", join('/', ['', 'backups', $namespace, 'mig-pg-cluster', '']))): true
+        (ends_with("repo2-path", '/test-storage-s3')): true
+      (repos[?name == 'repo1'] | [0].name): repo1
+      (repos[?name == 'repo2'] | [0].name): repo2
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mig-pg-cluster-pgbackrest-repo1-creds
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mig-pg-cluster-pgbackrest-repo2-creds
+

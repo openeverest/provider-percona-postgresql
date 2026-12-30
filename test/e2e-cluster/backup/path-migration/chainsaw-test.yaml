@@ -1,0 +1,195 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: backup-path-migration
+spec:
+  description: |
+    Regression test for
+    https://github.com/openeverest/provider-percona-postgresql/issues/173
+    against a real PG operator and pgBackRest: an Instance adopts a running
+    PerconaPGCluster that OpenEverest v1 set up, while the database switches
+    WAL all the time. v1's repo1 must stay reachable and unchanged while the
+    storage moves to repo2, WAL archiving must keep working throughout, and
+    repo1 must be dropped only after repo2 has its stanza and first backup.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,perconapgclusters.pgv2.percona.com,backup,perconapgbackups.pgv2.percona.com,backupstorage -o yaml
+    - script:
+        content: kubectl -n $NAMESPACE get events --field-selector type=Warning --sort-by=.lastTimestamp | tail -40
+    - script:
+        content: |
+          POD="$(kubectl -n "$NAMESPACE" get pod -l postgres-operator.crunchydata.com/cluster=pg-adopt,postgres-operator.crunchydata.com/instance-set=instance1 -o name | head -1)"
+          kubectl -n "$NAMESPACE" exec "$POD" -c database -- pgbackrest info --stanza=db || true
+          kubectl -n "$NAMESPACE" exec "$POD" -c database -- psql -x -c "SELECT * FROM pg_stat_archiver" || true
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-postgresql
+        tail: 100
+  steps:
+    - name: provider-operator-installed
+      try:
+        - assert:
+            file: 00-assert.yaml
+
+    - name: wait-seaweedfs
+      try:
+        - script:
+            timeout: 130s
+            content: |
+              # SeaweedFS (dev/resources/seaweedfs.yaml) is deployed before the suite runs.
+              kubectl wait deploy/seaweedfs --for=condition=Available -n seaweedfs --timeout=120s
+
+    - name: setup-backup
+      try:
+        - apply:
+            file: 10-install.yaml
+        - assert:
+            file: 10-assert.yaml
+
+    # Applied as the provider's field manager: the v1-to-v2 migration tool
+    # hands it v1's fields before it creates the Instance.
+    - name: create-v1-cluster
+      try:
+        - script:
+            content: |
+              set -e
+              image() {
+                kubectl get providers.core.openeverest.io/provider-percona-postgresql -o json |
+                  jq -er --arg t "$1" '.spec.componentTypes[$t] | .defaultVersion as $v | .versions[] | select(.version == $v) | .image'
+              }
+              PG_IMAGE="$(image postgresql)"
+              PG_MAJOR="${PG_IMAGE##*:}"
+              PG_MAJOR="${PG_MAJOR%%.*}"
+              kubectl apply -n "${NAMESPACE}" --server-side --field-manager=provider-provider-percona-postgresql -f - <<YAML
+              apiVersion: pgv2.percona.com/v2
+              kind: PerconaPGCluster
+              metadata:
+                name: pg-adopt
+                finalizers:
+                  - percona.com/delete-pvc
+                  - percona.com/delete-ssl
+              spec:
+                image: ${PG_IMAGE}
+                postgresVersion: ${PG_MAJOR}
+                users:
+                  - name: postgres
+                    databases: [postgres]
+                instances:
+                  - name: instance1
+                    replicas: 1
+                    resources:
+                      limits: {cpu: 600m, memory: 512Mi}
+                      requests: {cpu: 300m, memory: 256Mi}
+                    dataVolumeClaimSpec:
+                      accessModes: [ReadWriteOnce]
+                      resources:
+                        requests:
+                          storage: 1Gi
+                proxy:
+                  pgBouncer:
+                    replicas: 1
+                    image: $(image pgbouncer)
+                    exposeSuperusers: true
+                    resources:
+                      limits: {cpu: 200m, memory: 128Mi}
+                backups:
+                  enabled: true
+                  trackLatestRestorableTime: false
+                  pgbackrest:
+                    image: $(image pgbackrest)
+                    configuration:
+                      - secret:
+                          name: pg-adopt-pgbackrest-secrets
+                    global:
+                      repo1-path: /v1/${NAMESPACE}/pg-adopt
+                      repo1-s3-uri-style: path
+                      repo1-storage-verify-tls: "n"
+                    repos:
+                      - name: repo1
+                        s3:
+                          bucket: everest-operator
+                          endpoint: seaweedfs.seaweedfs.svc
+                          region: us-east-1
+              YAML
+        - assert:
+            timeout: 10m
+            file: 20-assert.yaml
+
+    # The race of issue #173 needs WAL being archived during the switch.
+    - name: start-wal-load
+      try:
+        - script:
+            timeout: 120s
+            content: |
+              set -e
+              URI="$(kubectl get -n "${NAMESPACE}" secret/pg-adopt-pguser-postgres -o jsonpath='{.data.uri}' | base64 --decode)"
+              kubectl run -n "${NAMESPACE}" pg-wal-load --env="URI=${URI}" --image=postgres:17 --restart=Never --command -- \
+                sh -c 'psql "$URI" -c "CREATE TABLE IF NOT EXISTS wal_load(id bigserial, at timestamptz DEFAULT now())"
+                  while true; do
+                    psql "$URI" -qtAc "INSERT INTO wal_load DEFAULT VALUES" -c "SELECT pg_switch_wal()" || true
+                    sleep 1
+                  done'
+              kubectl wait -n "${NAMESPACE}" --for=condition=Ready pod/pg-wal-load --timeout=90s
+
+    - name: adopt-cluster
+      try:
+        - apply:
+            file: 30-create-instance.yaml
+        - assert:
+            file: 30-assert.yaml
+
+    - name: new-repo-stanza-created
+      try:
+        - assert:
+            timeout: 5m
+            file: 40-assert.yaml
+
+    # Every repo must take WAL: a segment one repo refuses fails
+    # archive_command, and PostgreSQL then keeps it and everything after it.
+    - name: wal-archived-during-migration
+      try:
+        - script: &wal-archived
+            timeout: 150s
+            content: |
+              # PostgreSQL restarts as repos come and go, so every query may fail for a while.
+              psql() {
+                POD="$(kubectl -n "${NAMESPACE}" get pod -l postgres-operator.crunchydata.com/cluster=pg-adopt,postgres-operator.crunchydata.com/instance-set=instance1 -o name | head -1)"
+                kubectl -n "${NAMESPACE}" exec "$POD" -c database -- psql -qtAX -c "$1"
+              }
+              SEGMENT=""
+              for i in $(seq 1 40); do
+                [ -n "$SEGMENT" ] || SEGMENT="$(psql "SELECT pg_walfile_name(pg_switch_wal())")"
+                [ -n "$SEGMENT" ] && [ "$(psql "SELECT last_archived_wal >= '$SEGMENT' FROM pg_stat_archiver")" = t ] && exit 0
+                sleep 3
+              done
+              echo "WAL segment $SEGMENT was not archived"
+              exit 1
+
+    # The operator takes repo2's first backup by itself once the stanza exists.
+    - name: migration-complete
+      try:
+        - assert:
+            timeout: 5m
+            file: 50-assert.yaml
+
+    - name: wal-archived-after-migration
+      try:
+        - script: *wal-archived
+
+    # Dropping repo1 restarts PostgreSQL, so an on-demand backup waits for it.
+    - name: on-demand-backup-on-new-repo
+      try:
+        - apply:
+            file: 60-create-backup.yaml
+        - assert:
+            timeout: 6m
+            file: 60-assert.yaml
+
+    - name: cleanup
+      try:
+        - script:
+            timeout: 180s
+            content: |
+              kubectl delete pod/pg-wal-load -n $NAMESPACE --ignore-not-found --wait=false || true
+              kubectl delete instance/pg-adopt -n $NAMESPACE --ignore-not-found --wait=true --timeout=150s || true

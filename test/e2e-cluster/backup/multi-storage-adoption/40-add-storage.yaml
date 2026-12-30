@@ -1,0 +1,26 @@
+# Every repo slot is taken: two by v1's repos and two by their replacements.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: pg-multi
+spec:
+  backup:
+    storages:
+      - storageRef:
+          name: storage-a
+        schedules:
+          - name: full-storage-a
+            enabled: true
+            cron: "0 2 1 1 *"
+      - storageRef:
+          name: storage-b
+        schedules:
+          - name: full-storage-b
+            enabled: true
+            cron: "0 2 1 1 *"
+      - storageRef:
+          name: storage-c
+        schedules:
+          - name: full-storage-c
+            enabled: true
+            cron: "0 2 1 1 *"

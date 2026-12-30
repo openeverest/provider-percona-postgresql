@@ -1,0 +1,19 @@
+# storage-b got the slot v1's first repo had, and took its backup there.
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGBackup
+metadata:
+  name: pg-staged-backup-b
+spec:
+  pgCluster: pg-staged
+  repoName: repo1
+status:
+  state: Succeeded
+  (starts_with(destination || '', join('/', ['s3:/', 'everest-operator', 'backups', $namespace, 'pg-staged', '']))): true
+  (ends_with(destination || '', '/storage-b')): true
+---
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Backup
+metadata:
+  name: pg-staged-backup-b
+status:
+  state: Succeeded
