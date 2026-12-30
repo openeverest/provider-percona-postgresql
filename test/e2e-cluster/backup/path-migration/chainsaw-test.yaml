@@ -18,6 +18,12 @@ spec:
     - script:
         content: kubectl -n $NAMESPACE get events --field-selector type=Warning --sort-by=.lastTimestamp | tail -40
     - script:
+        content: kubectl -n $NAMESPACE get jobs -o yaml
+    - script:
+        content: |
+          # The pods of the operator's manual backup Jobs, which say why a backup failed.
+          kubectl -n "$NAMESPACE" logs -l postgres-operator.crunchydata.com/pgbackrest-backup=manual --all-containers --prefix --tail=50 --max-log-requests=20 || true
+    - script:
         content: |
           POD="$(kubectl -n "$NAMESPACE" get pod -l postgres-operator.crunchydata.com/cluster=pg-adopt,postgres-operator.crunchydata.com/instance-set=instance1 -o name | head -1)"
           kubectl -n "$NAMESPACE" exec "$POD" -c database -- pgbackrest info --stanza=db || true
@@ -139,6 +145,50 @@ spec:
       try:
         - apply:
             file: 30-create-instance.yaml
+        # Hand the v1 cluster over as everestctl v1-to-v2 adopt does
+        # (internal/v1tov2/adopt/handover.go): make the Instance its
+        # controller, with the tool's field manager, and change nothing
+        # else. A provider that applies the cluster first takes it over
+        # itself, so the patch is skipped then; one that refuses a cluster
+        # the Instance doesn't control waits for it.
+        - script:
+            timeout: 120s
+            env:
+              - name: CLUSTER
+                value: pg-adopt
+            content: |
+              set -e
+              for i in $(seq 1 30); do
+                IN_UID="$(kubectl -n "$NAMESPACE" get instance "$CLUSTER" -o jsonpath='{.metadata.uid}' 2>/dev/null || true)"
+                [ -n "$IN_UID" ] && break
+                sleep 2
+              done
+              if [ -z "$IN_UID" ]; then echo "Instance $CLUSTER has no uid"; exit 1; fi
+              IN_API="$(kubectl -n "$NAMESPACE" get instance "$CLUSTER" -o jsonpath='{.apiVersion}')"
+              REF="{\"apiVersion\":\"$IN_API\",\"kind\":\"Instance\",\"name\":\"$CLUSTER\",\"uid\":\"$IN_UID\",\"controller\":true,\"blockOwnerDeletion\":true}"
+              for i in $(seq 1 20); do
+                OUT="$(kubectl -n "$NAMESPACE" get perconapgclusters.pgv2.percona.com "$CLUSTER" \
+                  -o jsonpath='{.metadata.uid}|{.metadata.resourceVersion}|{.metadata.ownerReferences[?(@.controller==true)].uid}|{.metadata.ownerReferences[0].uid}')"
+                IFS='|' read -r CR_UID CR_RV OWNER FIRST_OWNER <<READ
+              $OUT
+              READ
+                if [ "$OWNER" = "$IN_UID" ]; then echo "PerconaPGCluster $CLUSTER is controlled by the Instance already"; exit 0; fi
+                if [ -n "$OWNER" ]; then echo "PerconaPGCluster $CLUSTER is controlled by $OWNER, not the Instance"; exit 1; fi
+                if [ -z "$FIRST_OWNER" ]; then
+                  ADD="{\"op\":\"add\",\"path\":\"/metadata/ownerReferences\",\"value\":[$REF]}"
+                else
+                  ADD="{\"op\":\"add\",\"path\":\"/metadata/ownerReferences/-\",\"value\":$REF}"
+                fi
+                # The test ops fail when the cluster changed since it was read.
+                if kubectl -n "$NAMESPACE" patch perconapgclusters.pgv2.percona.com "$CLUSTER" \
+                  --type=json --field-manager=openeverest-v1-to-v2-adopt \
+                  -p "[{\"op\":\"test\",\"path\":\"/metadata/uid\",\"value\":\"$CR_UID\"},{\"op\":\"test\",\"path\":\"/metadata/resourceVersion\",\"value\":\"$CR_RV\"},$ADD]"; then
+                  exit 0
+                fi
+                sleep 2
+              done
+              echo "Could not hand PerconaPGCluster $CLUSTER over"
+              exit 1
         - assert:
             file: 30-assert.yaml
 

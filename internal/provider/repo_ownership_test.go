@@ -149,7 +149,8 @@ func (sc *ssaCluster) live(t *testing.T) *pgv2.PerconaPGCluster {
 func (sc *ssaCluster) render(t *testing.T) *pgv2.PerconaPGCluster {
 	t.Helper()
 	cluster := &pgv2.PerconaPGCluster{ObjectMeta: metav1.ObjectMeta{Name: "pg", Namespace: repoTestNamespace}}
-	require.NoError(t, applyBackupSettings(sc.c, cluster, false))
+	_, err := applyBackupSettings(sc.c, cluster, false)
+	require.NoError(t, err)
 	return cluster
 }
 

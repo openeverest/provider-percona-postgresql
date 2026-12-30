@@ -10,7 +10,7 @@ kind: PerconaPGCluster
 metadata:
   name: mig-pg-cluster
   (annotations."migration.openeverest.io/repo-slot-map"): '{"test-storage-s3":1}'
-  (annotations."openeverest.io/repo-path-migrations" || ''): ''
+  (annotations."migration.openeverest.io/repo-path-migrations" || ''): ''
 spec:
   backups:
     enabled: true

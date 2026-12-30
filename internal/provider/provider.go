@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
@@ -338,8 +339,12 @@ func (p *Provider) Sync(c *controller.Context) error {
 	// the Instance status. The reconciler treats BackupConfigError specially
 	// by setting the BackupConfigured condition to False rather than failing
 	// the pass.
+	//
+	// It also returns the PerconaPGBackup it held a repo slot migration step
+	// back for, if it did: see unfinishedClusterBackup.
 	var backupConfigErr error
-	if err := applyBackupSettings(c, cluster, restoring); err != nil {
+	migrationPausedBy, err := applyBackupSettings(c, cluster, restoring)
+	if err != nil {
 		if controller.AsBackupConfigError(err) == nil {
 			return err
 		}
@@ -375,7 +380,33 @@ func (p *Provider) Sync(c *controller.Context) error {
 		return err
 	}
 
-	return backupConfigErr
+	// Also while the backup configuration has an error: the migrations it
+	// left in place still have to complete.
+	retryIn, waitingFor, err := ensureRepoMigrationBackups(c, time.Now())
+	if err != nil {
+		return err
+	}
+	if backupConfigErr == nil && migrationPausedBy != "" {
+		return repoSlotMigrationPausedWait(c, migrationPausedBy, retryIn)
+	}
+	return syncOutcome(backupConfigErr, retryIn, waitingFor)
+}
+
+// syncOutcome is what a Sync that applied the cluster returns: the backup
+// configuration error, if any, which the runtime reports as a problem;
+// otherwise a wait until a migration backup is retried, because nothing else
+// wakes the Instance up when the retry is due; otherwise nil. A Sync that
+// held a repo slot migration step back for a backup returns
+// repoSlotMigrationPausedWait instead.
+func syncOutcome(backupConfigErr error, retryIn time.Duration, waitingFor string) error {
+	switch {
+	case backupConfigErr != nil:
+		return backupConfigErr
+	case retryIn > 0:
+		return controller.WaitForDuration(waitingFor, retryIn)
+	default:
+		return nil
+	}
 }
 
 // Status reports what the provider observes about the cluster.

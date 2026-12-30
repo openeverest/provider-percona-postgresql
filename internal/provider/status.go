@@ -109,6 +109,9 @@ type observation struct {
 	primary    bool
 	primaryErr error
 	storage    storageState
+	// migrationBackups are the backups the provider took to complete repo
+	// slot migrations, listed only while one is pending.
+	migrationBackups []pgv2.PerconaPGBackup
 }
 
 // storageState is what the cluster's volumes say: their size, and a resize
@@ -160,6 +163,12 @@ func observeStatus(c *controller.Context) (controller.Status, error) {
 
 	if o.storage, err = observeStorage(c, cluster); err != nil {
 		return controller.Status{}, err
+	}
+
+	if len(loadRetiringRepoSlots(cluster)) > 0 {
+		if o.migrationBackups, err = listRepoMigrationBackups(c); err != nil {
+			return controller.Status{}, err
+		}
 	}
 
 	status := observe(o)
@@ -494,7 +503,54 @@ func waitingFor(o observation) string {
 	if loadBalancerPending(cluster) {
 		return "Waiting for the PGBouncer load balancer address"
 	}
-	return ""
+	return repoSlotMigrationWait(cluster, o.migrationBackups)
+}
+
+// repoSlotMigrationWait says which storages are moving their backups to
+// another pgBackRest repository, or returns "" when none is. backups are the
+// PerconaPGBackups the provider took to complete the moves.
+//
+// migrateRepoSlotPaths keeps a storage's old repository until the new one
+// has a stanza and a Succeeded backup: the operator's replica-create backup
+// for its first repository, the provider's own for any other (see
+// ensureRepoMigrationBackups). The Sync after that stops rendering the old
+// one, which changes the pod template, so the pods roll once more. Until that
+// Sync has applied the change, the cluster does not run what the Instance
+// asks for, even though everything else reports ready: a tool that waits for
+// the Instance to be Ready, such as the v1-to-v2 migration, would otherwise
+// take the Instance as done just before its pods roll again. That Sync also
+// removes the annotation, and the checks above then wait for the operator to
+// roll the pods.
+//
+// A migration that cannot go on because no repo slot will become free is
+// reported by Sync as a BackupConfigError, whose condition the runtime
+// reports instead of this message.
+func repoSlotMigrationWait(cluster *pgv2.PerconaPGCluster, backups []pgv2.PerconaPGBackup) string {
+	retiring := loadRetiringRepoSlots(cluster)
+	if len(retiring) == 0 {
+		return ""
+	}
+	slots := loadRepoSlotMap(cluster)
+	moves := make([]string, 0, len(retiring))
+	for _, r := range retiring {
+		from := pgBackRestRepoName(r.Slot)
+		to, ok := slots[r.Storage]
+		if !ok || to == r.Slot {
+			moves = append(moves, fmt.Sprintf("storage %s from %s, once a repository is free", r.Storage, from))
+			continue
+		}
+		move := fmt.Sprintf("storage %s from %s to %s", r.Storage, from, pgBackRestRepoName(to))
+		if state := repoMigrationBackupState(backups, cluster.Name, pgBackRestRepoName(to)); state != "" {
+			move += " (" + state + ")"
+		}
+		moves = append(moves, move)
+	}
+	if len(moves) == 1 {
+		return "Moving backups to a new pgBackRest repository: " + moves[0] +
+			". The old repository is retired once the new one has its first backup, and the pods then roll once more"
+	}
+	return "Moving backups to new pgBackRest repositories: " + strings.Join(moves, "; ") +
+		". Each old repository is retired once its new one has its first backup, and the pods then roll once more"
 }
 
 // notReadyWait says what a cluster the operator does not report ready is
