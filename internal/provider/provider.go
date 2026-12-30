@@ -45,7 +45,7 @@ const (
 // Compile-time check that Provider implements the required interface.
 var _ controller.ProviderInterface = (*Provider)(nil)
 
-// Provider implements controller.ProviderInterface for the provider-percona-postgresql provider.
+// Provider implements controller.ProviderInterface for the percona-postgresql Provider.
 type Provider struct {
 	controller.BaseProvider
 	// client is injected separately from BaseProvider (see SetClient)

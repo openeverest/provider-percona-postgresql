@@ -4,7 +4,7 @@ apiVersion: pgv2.percona.com/v2
 kind: PerconaPGCluster
 metadata:
   name: pg-adopt
-  (annotations."openeverest.io/repo-slot-map"): '{"seaweedfs-storage":1}'
+  (annotations."migration.openeverest.io/repo-slot-map"): '{"seaweedfs-storage":1}'
   (annotations."openeverest.io/repo-path-migrations"): '[{"slot":0,"storage":"seaweedfs-storage"}]'
 spec:
   backups:

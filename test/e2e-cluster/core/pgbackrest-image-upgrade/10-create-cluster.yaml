@@ -4,7 +4,7 @@ metadata:
   name: pg-pgbackrest-upgrade
 spec:
   providerRef:
-    name: provider-percona-postgresql
+    name: percona-postgresql
   # The operator only adds the pgBackRest containers to the engine pod while
   # backups are enabled: without them the image bump has no pod to roll.
   backup:

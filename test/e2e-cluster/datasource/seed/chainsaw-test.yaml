@@ -192,7 +192,7 @@ spec:
                 name: pg-clone-pitr
               spec:
                 providerRef:
-                  name: provider-percona-postgresql
+                  name: percona-postgresql
                 dataSource:
                   type: PointInTime
                   pointInTime:

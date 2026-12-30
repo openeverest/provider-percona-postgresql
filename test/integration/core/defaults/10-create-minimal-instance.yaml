@@ -6,7 +6,7 @@ metadata:
   name: test-pg-defaults
 spec:
   providerRef:
-    name: provider-percona-postgresql
+    name: percona-postgresql
   components:
     engine:
       storage:

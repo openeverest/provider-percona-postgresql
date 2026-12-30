@@ -4,7 +4,7 @@ metadata:
   name: test-pg-tls-names
 spec:
   providerRef:
-    name: provider-percona-postgresql
+    name: percona-postgresql
   components:
     engine:
       type: postgresql

@@ -19,9 +19,12 @@ import (
 )
 
 const (
-	monitorUsername       = "everest-monitor"
-	monitorSecretSuffix   = "-monitoring-monitor"
-	monitorJobLabel       = "monitoring.openeverest.io/role-job"
+	monitorUsername     = "everest-monitor"
+	monitorSecretSuffix = "-monitoring-monitor"
+	// monitorJobLabel is private to this provider. It is the key
+	// controller.PrivateKey(common.ProviderName, "role-job") returns; switch
+	// to the helper once a released core carries it.
+	monitorJobLabel       = "percona-postgresql.providers.openeverest.io/role-job"
 	monitorPasswordLength = 32
 	monitorRoleJobVersion = "v1"
 	monitorJobNameMax     = 63

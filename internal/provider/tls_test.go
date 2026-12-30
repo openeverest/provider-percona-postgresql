@@ -52,7 +52,7 @@ func newTLSTestContext(t *testing.T, tls *definition.TLSParameters, objs ...clie
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg-tls", Namespace: "everest"},
 		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: apicommon.ObjectRef{Name: "provider-percona-postgresql"},
+			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
 		},
 	}
 	if tls != nil {
@@ -63,7 +63,7 @@ func newTLSTestContext(t *testing.T, tls *definition.TLSParameters, objs ...clie
 
 	allObjs := append([]client.Object{instance}, objs...)
 	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(allObjs...).Build()
-	return controller.NewContext(context.Background(), k8sClient, instance, "provider-percona-postgresql")
+	return controller.NewContext(context.Background(), k8sClient, instance, "percona-postgresql")
 }
 
 func certSecret(name, namespace string, ca []byte) *corev1.Secret {

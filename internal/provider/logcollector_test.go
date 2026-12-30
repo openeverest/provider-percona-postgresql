@@ -20,7 +20,7 @@ func sidecarTestContext(t *testing.T, maintenance *corev1alpha1.MaintenanceSpec)
 	t.Helper()
 	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-sidecar", Namespace: "default"}}
 	in.Spec.Maintenance = maintenance
-	return controller.NewContext(t.Context(), nil, in, "provider-percona-postgresql")
+	return controller.NewContext(t.Context(), nil, in, "percona-postgresql")
 }
 
 func TestLogCollectorEnabled(t *testing.T) {

@@ -47,8 +47,10 @@ const (
 
 	// repoSlotMapAnnotation stores a stable JSON mapping of storage names to
 	// repo slot indices (0-based) on the PerconaPGCluster. This prevents repo
-	// slots from shifting when storages are added or removed.
-	repoSlotMapAnnotation = "openeverest.io/repo-slot-map"
+	// slots from shifting when storages are added or removed. Core's
+	// v1-to-v2 migration writes it on the clusters it adopts, so the key is
+	// core's, under migration.openeverest.io/, not private to this provider.
+	repoSlotMapAnnotation = "migration.openeverest.io/repo-slot-map"
 
 	// pgBackRestConfigDirectory is where the operator mounts
 	// spec.backups.pgbackrest.configuration.

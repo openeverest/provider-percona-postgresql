@@ -26,5 +26,5 @@ metadata:
   name: pg
 status:
   (conditions[?type == 'Accepted'].status | [0]): "True"
-  (providers[?name == 'provider-percona-postgresql'].compatibility | [0]): Compatible
+  (providers[?name == 'percona-postgresql'].compatibility | [0]): Compatible
 

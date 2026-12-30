@@ -6,7 +6,7 @@
 # Edit this file to add or remove components.
 # Run `make generate` after making changes.
 
-name: provider-percona-postgresql
+name: percona-postgresql
 
 # Instance-wide parameters (Instance.spec.parameters), a Go type in
 # definition/types.go.

@@ -21,8 +21,8 @@ spec:
         - AccessKey
   providerManaged:
     providerRef:
-      name: provider-percona-postgresql
+      name: percona-postgresql
     supportsPITR: true
 status:
   (conditions[?type == 'Accepted'].status | [0]): "True"
-  (providers[?name == 'provider-percona-postgresql'].compatibility | [0]): Compatible
+  (providers[?name == 'percona-postgresql'].compatibility | [0]): Compatible
