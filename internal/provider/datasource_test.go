@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
 	"github.com/stretchr/testify/assert"
@@ -32,8 +32,8 @@ func newSeedingFixture(t *testing.T) seedingFixture {
 	t.Helper()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, pgv2.AddToScheme(scheme))
 	require.NoError(t, corev1.AddToScheme(scheme))
 
@@ -41,7 +41,7 @@ func newSeedingFixture(t *testing.T) seedingFixture {
 	return seedingFixture{
 		scheme: scheme,
 		objects: []client.Object{
-			&corev1alpha1.Instance{
+			&oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: "pg-src", Namespace: "everest", UID: types.UID("src-uid")},
 			},
 			&pgv2.PerconaPGCluster{
@@ -58,27 +58,27 @@ func newSeedingFixture(t *testing.T) seedingFixture {
 					},
 				},
 			},
-			&backupv1alpha1.Backup{
+			&backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "src-backup", Namespace: "everest"},
-				Spec: backupv1alpha1.BackupSpec{
-					Origin: backupv1alpha1.BackupOrigin{
-						Type:        backupv1alpha1.BackupOriginTypeInstance,
+				Spec: backupv1.BackupSpec{
+					Origin: backupv1.BackupOrigin{
+						Type:        backupv1.BackupOriginTypeInstance,
 						InstanceRef: &apicommon.ObjectRef{Name: "pg-src"},
 					},
 					StorageRef: apicommon.ObjectRef{Name: "minio"},
 				},
-				Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateSucceeded},
+				Status: backupv1.BackupStatus{State: backupv1.BackupStateSucceeded},
 			},
 			&pgv2.PerconaPGBackup{
 				ObjectMeta: metav1.ObjectMeta{Name: "src-backup", Namespace: "everest"},
 				Spec:       pgv2.PerconaPGBackupSpec{PGCluster: "pg-src", RepoName: &repo1},
 				Status:     pgv2.PerconaPGBackupStatus{State: pgv2.BackupSucceeded, BackupName: "20260903-090125F"},
 			},
-			&backupv1alpha1.BackupStorage{
+			&backupv1.BackupStorage{
 				ObjectMeta: metav1.ObjectMeta{Name: "minio", Namespace: "everest"},
-				Spec: backupv1alpha1.BackupStorageSpec{
+				Spec: backupv1.BackupStorageSpec{
 					BackupStorageClassRef: apicommon.ObjectRef{Name: "s3"},
-					Location:              backupv1alpha1.BackupStorageLocation{ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: "backups"}},
+					Location:              backupv1.BackupStorageLocation{ObjectStore: &backupv1.ObjectStoreLocation{Bucket: "backups"}},
 					Parameters:            &runtime.RawExtension{Raw: []byte(`{"region":"us-east-1","endpointURL":"https://minio:9000","forcePathStyle":true}`)},
 					Authentication: apicommon.Authentication{
 						Mode:                 "AccessKey",
@@ -98,7 +98,7 @@ func newSeedingFixture(t *testing.T) seedingFixture {
 	}
 }
 
-func (f seedingFixture) ctx(instance *corev1alpha1.Instance, extra ...client.Object) *controller.Context {
+func (f seedingFixture) ctx(instance *oecorev1.Instance, extra ...client.Object) *controller.Context {
 	objects := make([]client.Object, 0, len(f.objects)+len(extra))
 	for _, obj := range append(append([]client.Object{}, f.objects...), extra...) {
 		objects = append(objects, obj.DeepCopyObject().(client.Object))
@@ -107,25 +107,25 @@ func (f seedingFixture) ctx(instance *corev1alpha1.Instance, extra ...client.Obj
 	return controller.NewContext(context.Background(), k8sClient, instance, "percona-postgresql")
 }
 
-func seededInstance(ds *backupv1alpha1.DataSource) *corev1alpha1.Instance {
-	return &corev1alpha1.Instance{
+func seededInstance(ds *backupv1.DataSource) *oecorev1.Instance {
+	return &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg-clone", Namespace: "everest", UID: types.UID("clone-uid")},
-		Spec:       corev1alpha1.InstanceSpec{DataSource: ds},
+		Spec:       oecorev1.InstanceSpec{DataSource: ds},
 	}
 }
 
-func backupDataSource() *backupv1alpha1.DataSource {
-	return &backupv1alpha1.DataSource{
-		Type:   backupv1alpha1.DataSourceTypeBackup,
-		Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "src-backup"}},
+func backupDataSource() *backupv1.DataSource {
+	return &backupv1.DataSource{
+		Type:   backupv1.DataSourceTypeBackup,
+		Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "src-backup"}},
 	}
 }
 
-func pitrDataSource(date *metav1.Time, target backupv1alpha1.RecoveryTarget) *backupv1alpha1.DataSource {
-	return &backupv1alpha1.DataSource{
-		Type: backupv1alpha1.DataSourceTypePointInTime,
-		PointInTime: &backupv1alpha1.DataSourcePointInTime{
-			Source: backupv1alpha1.StreamSource{
+func pitrDataSource(date *metav1.Time, target backupv1.RecoveryTarget) *backupv1.DataSource {
+	return &backupv1.DataSource{
+		Type: backupv1.DataSourceTypePointInTime,
+		PointInTime: &backupv1.DataSourcePointInTime{
+			Source: backupv1.StreamSource{
 				InstanceRef: &apicommon.ObjectRef{Name: "pg-src"},
 				StorageRef:  apicommon.ObjectRef{Name: "minio"},
 			},
@@ -173,7 +173,7 @@ func TestBuildDataSourceBootstrap(t *testing.T) {
 
 		date := metav1.NewTime(time.Date(2026, 8, 1, 15, 30, 0, 0, time.UTC))
 		bootstrap, pending, err := buildDataSourceBootstrap(f.ctx(
-			seededInstance(pitrDataSource(&date, backupv1alpha1.RecoveryTargetDate)),
+			seededInstance(pitrDataSource(&date, backupv1.RecoveryTargetDate)),
 		))
 
 		require.NoError(t, err)
@@ -190,7 +190,7 @@ func TestBuildDataSourceBootstrap(t *testing.T) {
 		t.Parallel()
 
 		ctx := f.ctx(seededInstance(backupDataSource()))
-		bs := &backupv1alpha1.BackupStorage{}
+		bs := &backupv1.BackupStorage{}
 		require.NoError(t, ctx.Get(bs, "minio"))
 		bs.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"region":"us-east-1","endpointURL":"http://minio:9000"}`)}
 		bs.Spec.TLS = nil
@@ -231,7 +231,7 @@ func TestBuildDataSourceBootstrap(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, bootstrap)
 		require.NotNil(t, pending)
-		assert.Equal(t, backupv1alpha1.RestoreStatePending, pending.State)
+		assert.Equal(t, backupv1.RestoreStatePending, pending.State)
 	})
 }
 
@@ -250,9 +250,9 @@ func TestSyncSeedingRestore(t *testing.T) {
 	t.Parallel()
 
 	f := newSeedingFixture(t)
-	restore := &backupv1alpha1.Restore{
+	restore := &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg-clone" + controller.DataSourceRestoreNameSuffix, Namespace: "everest"},
-		Spec: backupv1alpha1.RestoreSpec{
+		Spec: backupv1.RestoreSpec{
 			InstanceRef: apicommon.ObjectRef{Name: "pg-clone"},
 			DataSource:  *backupDataSource(),
 		},
@@ -270,7 +270,7 @@ func TestSyncSeedingRestore(t *testing.T) {
 		status, err := (&Provider{}).SyncRestore(ctx, got)
 
 		require.NoError(t, err)
-		assert.Equal(t, backupv1alpha1.RestoreStateRunning, status.State)
+		assert.Equal(t, backupv1.RestoreStateRunning, status.State)
 		opRestores := &pgv2.PerconaPGRestoreList{}
 		require.NoError(t, ctx.Client().List(ctx.Context(), opRestores))
 		assert.Empty(t, opRestores.Items)
@@ -287,6 +287,6 @@ func TestSyncSeedingRestore(t *testing.T) {
 		status, err := (&Provider{}).SyncRestore(ctx, restore.DeepCopy())
 
 		require.NoError(t, err)
-		assert.Equal(t, backupv1alpha1.RestoreStateSucceeded, status.State)
+		assert.Equal(t, backupv1.RestoreStateSucceeded, status.State)
 	})
 }

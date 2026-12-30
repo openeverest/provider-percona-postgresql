@@ -2,7 +2,7 @@
 # test/e2e-cluster/datasource/backup/30-create-source.yaml): one engine
 # replica fronted by one pgBouncer replica, since clients reach the instance
 # through pgBouncer.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pg-tls

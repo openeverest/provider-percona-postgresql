@@ -1,13 +1,13 @@
 package provider
 
 import (
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 )
 
 // MaintenanceRollingRestart promises that connections merely blip and
 // reconnect while nodes restart one at a time, with high availability
-// preserved throughout (see api/core/v1alpha1.MaintenanceRollingRestart).
+// preserved throughout (see api/core/v1.MaintenanceRollingRestart).
 // That only holds when a second replica of whatever is restarting is up to
 // take over while the first one restarts. With a single running replica,
 // that one instance restarting IS the outage: writes fail for as long as

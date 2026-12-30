@@ -218,7 +218,7 @@ done
 
 echo "Timed out waiting for ${expected_crd}."
 if kubectl get crd | grep -q 'everest.percona.com'; then
-  echo "Detected CRDs from everest.percona.com, but this provider expects core.openeverest.io/v1alpha1."
+  echo "Detected CRDs from everest.percona.com, but this provider expects core.openeverest.io/v1."
   echo "Use OpenEverest v2 core in this cluster or switch to a compatible provider build."
 fi
 exit 1

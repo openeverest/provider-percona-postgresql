@@ -5,11 +5,11 @@ import (
 	"errors"
 	"testing"
 
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract/monitoring"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	"github.com/openeverest/openeverest/api/v2/contract/monitoring"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	"github.com/stretchr/testify/assert"
@@ -33,7 +33,7 @@ const (
 func TestPMMAdminParamsLabelTheInstance(t *testing.T) {
 	t.Parallel()
 
-	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "db"}}
+	in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "db"}}
 	c := controller.NewContext(t.Context(), nil, in, "percona-postgresql")
 
 	assert.Equal(t,
@@ -43,17 +43,17 @@ func TestPMMAdminParamsLabelTheInstance(t *testing.T) {
 
 // newPMMTestContext returns a Context for in whose client holds objs and the
 // Provider, which declares the pmm integration.
-func newPMMTestContext(t *testing.T, in *corev1alpha1.Instance, objs ...client.Object) (*controller.Context, client.WithWatch) {
+func newPMMTestContext(t *testing.T, in *oecorev1.Instance, objs ...client.Object) (*controller.Context, client.WithWatch) {
 	t.Helper()
 	s := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(s))
-	require.NoError(t, corev1alpha1.AddToScheme(s))
-	require.NoError(t, monitoringv1alpha1.AddToScheme(s))
+	require.NoError(t, oecorev1.AddToScheme(s))
+	require.NoError(t, monitoringv1.AddToScheme(s))
 	require.NoError(t, pgv2.AddToScheme(s))
-	provider := &corev1alpha1.Provider{
+	provider := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: common.ProviderName},
-		Spec: corev1alpha1.ProviderSpec{Monitoring: &corev1alpha1.ProviderMonitoring{
-			Integrations: map[string]corev1alpha1.MonitoringIntegration{"pmm": {AgentVersions: ">=3.0.0 <4.0.0", AuthModes: []string{"ServiceAccountToken"}}},
+		Spec: oecorev1.ProviderSpec{Monitoring: &oecorev1.ProviderMonitoring{
+			Integrations: map[string]oecorev1.MonitoringIntegration{"pmm": {AgentVersions: ">=3.0.0 <4.0.0", AuthModes: []string{"ServiceAccountToken"}}},
 		}},
 	}
 	k8s := fake.NewClientBuilder().WithScheme(s).WithObjects(append(objs, provider)...).Build()
@@ -62,14 +62,14 @@ func newPMMTestContext(t *testing.T, in *corev1alpha1.Instance, objs ...client.O
 
 // monitoredInstance returns the Instance with one destination entry per
 // name, each naming the MonitoringDestination of the same name.
-func monitoredInstance(entries ...string) *corev1alpha1.Instance {
-	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: pmmTestInstance, Namespace: pmmTestNamespace, UID: pmmTestUID}}
+func monitoredInstance(entries ...string) *oecorev1.Instance {
+	in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: pmmTestInstance, Namespace: pmmTestNamespace, UID: pmmTestUID}}
 	if len(entries) == 0 {
 		return in
 	}
-	in.Spec.Monitoring = &corev1alpha1.InstanceMonitoringSpec{}
+	in.Spec.Monitoring = &oecorev1.InstanceMonitoringSpec{}
 	for _, e := range entries {
-		in.Spec.Monitoring.Destinations = append(in.Spec.Monitoring.Destinations, corev1alpha1.InstanceMonitoringDestination{
+		in.Spec.Monitoring.Destinations = append(in.Spec.Monitoring.Destinations, oecorev1.InstanceMonitoringDestination{
 			Name:           e,
 			DestinationRef: apicommon.MonitoringDestinationRef{Kind: "MonitoringDestination", Name: e},
 		})
@@ -82,14 +82,14 @@ func monitoredInstance(entries ...string) *corev1alpha1.Instance {
 // Apply refuses to write into an object the Instance does not control.
 func controlledByInstance() []metav1.OwnerReference {
 	return []metav1.OwnerReference{{
-		APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: pmmTestInstance, UID: pmmTestUID, Controller: new(true),
+		APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: pmmTestInstance, UID: pmmTestUID, Controller: new(true),
 	}}
 }
 
 // acceptedBinding returns the binding core creates for entry, Accepted for
 // its generation.
-func acceptedBinding(entry, class string, mode corev1alpha1.MonitoringExecutionMode) *monitoringv1alpha1.MonitoringBinding {
-	return &monitoringv1alpha1.MonitoringBinding{
+func acceptedBinding(entry, class string, mode oecorev1.MonitoringExecutionMode) *monitoringv1.MonitoringBinding {
+	return &monitoringv1.MonitoringBinding{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:            monitoring.BindingName(pmmTestInstance, entry),
 			Namespace:       pmmTestNamespace,
@@ -97,24 +97,24 @@ func acceptedBinding(entry, class string, mode corev1alpha1.MonitoringExecutionM
 			Labels:          monitoring.BindingLabels(pmmTestInstance, entry, entry, class),
 			OwnerReferences: controlledByInstance(),
 		},
-		Spec: monitoringv1alpha1.MonitoringBindingSpec{
+		Spec: monitoringv1.MonitoringBindingSpec{
 			InstanceRef:    apicommon.ObjectRef{Name: pmmTestInstance},
 			DestinationRef: apicommon.MonitoringDestinationRef{Kind: "MonitoringDestination", Name: entry},
 			ClassRef:       &apicommon.ObjectRef{Name: class},
 			ExecutionMode:  mode,
 		},
-		Status: monitoringv1alpha1.MonitoringBindingStatus{Conditions: []metav1.Condition{{
-			Type: monitoringv1alpha1.MonitoringBindingConditionAccepted, Status: metav1.ConditionTrue,
+		Status: monitoringv1.MonitoringBindingStatus{Conditions: []metav1.Condition{{
+			Type: monitoringv1.MonitoringBindingConditionAccepted, Status: metav1.ConditionTrue,
 			Reason: "Accepted", ObservedGeneration: 2, LastTransitionTime: metav1.Now(),
 		}}},
 	}
 }
 
-func pmmClass() *monitoringv1alpha1.MonitoringClass {
-	return &monitoringv1alpha1.MonitoringClass{
+func pmmClass() *monitoringv1.MonitoringClass {
+	return &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "pmm"},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
-			ProviderManaged: &monitoringv1alpha1.ProviderManagedFulfilment{
+		Spec: monitoringv1.MonitoringClassSpec{
+			ProviderManaged: &monitoringv1.ProviderManagedFulfilment{
 				Integration:  "pmm",
 				AgentImage:   "percona/pmm-client:3.8.0",
 				AgentVersion: "3.8.0",
@@ -127,10 +127,10 @@ func pmmClass() *monitoringv1alpha1.MonitoringClass {
 	}
 }
 
-func pmmDestination() *monitoringv1alpha1.MonitoringDestination {
-	return &monitoringv1alpha1.MonitoringDestination{
+func pmmDestination() *monitoringv1.MonitoringDestination {
+	return &monitoringv1.MonitoringDestination{
 		ObjectMeta: metav1.ObjectMeta{Name: "pmm", Namespace: pmmTestNamespace},
-		Spec: monitoringv1alpha1.MonitoringDestinationSpec{
+		Spec: monitoringv1.MonitoringDestinationSpec{
 			ClassRef:   apicommon.ObjectRef{Name: "pmm"},
 			Parameters: &runtime.RawExtension{Raw: []byte(`{"url":"https://pmm.example.com"}`)},
 			Authentication: apicommon.Authentication{
@@ -187,7 +187,7 @@ func TestApplyPMMRendersTheBinding(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			b := acceptedBinding("pmm", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged)
+			b := acceptedBinding("pmm", "pmm", oecorev1.MonitoringExecutionModeProviderManaged)
 			b.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"resources":{"requests":{"memory":"400Mi"},"limits":{"memory":"400Mi"}}}`)}
 			objs := []client.Object{pmmClass(), pmmDestination(), pmmTokenSecret(), b, liveCluster()}
 			if tt.existingMirror != nil {
@@ -223,7 +223,7 @@ func TestApplyPMMRendersTheBinding(t *testing.T) {
 
 			reason, message, staged := c.MonitoringBindingResult(b.Name)
 			require.True(t, staged)
-			assert.Equal(t, monitoringv1alpha1.ReasonAgentTLSNotVerified, reason)
+			assert.Equal(t, monitoringv1.ReasonAgentTLSNotVerified, reason)
 			assert.Contains(t, message, "PMM_AGENT_SERVER_INSECURE_TLS=1")
 		})
 	}
@@ -232,8 +232,8 @@ func TestApplyPMMRendersTheBinding(t *testing.T) {
 func TestApplyPMMHoldsTheLiveRendering(t *testing.T) {
 	t.Parallel()
 
-	notAccepted := func() *monitoringv1alpha1.MonitoringBinding {
-		b := acceptedBinding("pmm", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged)
+	notAccepted := func() *monitoringv1.MonitoringBinding {
+		b := acceptedBinding("pmm", "pmm", oecorev1.MonitoringExecutionModeProviderManaged)
 		b.Status.Conditions[0].Status = metav1.ConditionFalse
 		b.Status.Conditions[0].Reason = "ClassNotAccepted"
 		return b
@@ -248,7 +248,7 @@ func TestApplyPMMHoldsTheLiveRendering(t *testing.T) {
 			live: liveCluster(),
 		},
 		"destination deleted": {
-			objs: []client.Object{pmmClass(), pmmTokenSecret(), acceptedBinding("pmm", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged)},
+			objs: []client.Object{pmmClass(), pmmTokenSecret(), acceptedBinding("pmm", "pmm", oecorev1.MonitoringExecutionModeProviderManaged)},
 			live: liveCluster(),
 		},
 		"binding not created yet": {
@@ -280,67 +280,67 @@ func TestApplyPMMReportsRenderFailed(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]struct {
-		mutate        func(*monitoringv1alpha1.MonitoringClass, *monitoringv1alpha1.MonitoringDestination, *corev1.Secret)
+		mutate        func(*monitoringv1.MonitoringClass, *monitoringv1.MonitoringDestination, *corev1.Secret)
 		bindingParams string
 		message       string
 	}{
 		"relative URL": {
-			mutate: func(_ *monitoringv1alpha1.MonitoringClass, d *monitoringv1alpha1.MonitoringDestination, _ *corev1.Secret) {
+			mutate: func(_ *monitoringv1.MonitoringClass, d *monitoringv1.MonitoringDestination, _ *corev1.Secret) {
 				d.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"url":"pmm.example.com"}`)}
 			},
 			message: `MonitoringDestination "pmm" parameters: invalid parameters: url "pmm.example.com" must be an http:// or https:// URL`,
 		},
 		"URL with a path, which the operator has nowhere to put": {
-			mutate: func(_ *monitoringv1alpha1.MonitoringClass, d *monitoringv1alpha1.MonitoringDestination, _ *corev1.Secret) {
+			mutate: func(_ *monitoringv1.MonitoringClass, d *monitoringv1.MonitoringDestination, _ *corev1.Secret) {
 				d.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"url":"https://pmm.example.com/graph"}`)}
 			},
 			message: `url "https://pmm.example.com/graph" must be an http:// or https:// URL without user information, path, query or fragment`,
 		},
 		"no destination parameters": {
-			mutate: func(_ *monitoringv1alpha1.MonitoringClass, d *monitoringv1alpha1.MonitoringDestination, _ *corev1.Secret) {
+			mutate: func(_ *monitoringv1.MonitoringClass, d *monitoringv1.MonitoringDestination, _ *corev1.Secret) {
 				d.Spec.Parameters = nil
 			},
 			message: `MonitoringDestination "pmm" parameters: invalid parameters: url is required`,
 		},
 		"destination parameter this build does not know": {
-			mutate: func(_ *monitoringv1alpha1.MonitoringClass, d *monitoringv1alpha1.MonitoringDestination, _ *corev1.Secret) {
+			mutate: func(_ *monitoringv1.MonitoringClass, d *monitoringv1.MonitoringDestination, _ *corev1.Secret) {
 				d.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"url":"https://pmm.example.com","serverHost":"pmm"}`)}
 			},
 			message: `MonitoringDestination "pmm" parameters: unsupported parameter: unknown field "serverHost"`,
 		},
 		"undecodable destination parameters": {
-			mutate: func(_ *monitoringv1alpha1.MonitoringClass, d *monitoringv1alpha1.MonitoringDestination, _ *corev1.Secret) {
+			mutate: func(_ *monitoringv1.MonitoringClass, d *monitoringv1.MonitoringDestination, _ *corev1.Secret) {
 				d.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"url":443}`)}
 			},
 			message: `MonitoringDestination "pmm" parameters: invalid parameters`,
 		},
 		"mode the class does not define": {
-			mutate: func(_ *monitoringv1alpha1.MonitoringClass, d *monitoringv1alpha1.MonitoringDestination, _ *corev1.Secret) {
+			mutate: func(_ *monitoringv1.MonitoringClass, d *monitoringv1.MonitoringDestination, _ *corev1.Secret) {
 				d.Spec.Authentication = apicommon.Authentication{Mode: apicommon.AuthModeAnonymous}
 			},
 			message: `MonitoringClass "pmm" has no authentication mode "Anonymous"`,
 		},
 		"mode without a token": {
-			mutate: func(cl *monitoringv1alpha1.MonitoringClass, d *monitoringv1alpha1.MonitoringDestination, _ *corev1.Secret) {
+			mutate: func(cl *monitoringv1.MonitoringClass, d *monitoringv1.MonitoringDestination, _ *corev1.Secret) {
 				cl.Spec.AuthModes = append(cl.Spec.AuthModes, apicommon.AuthMode{Name: apicommon.AuthModeAnonymous})
 				d.Spec.Authentication = apicommon.Authentication{Mode: apicommon.AuthModeAnonymous}
 			},
 			message: `MonitoringDestination "pmm" authentication mode "Anonymous" provides no "token" credential`,
 		},
 		"credentials Secret missing": {
-			mutate: func(_ *monitoringv1alpha1.MonitoringClass, _ *monitoringv1alpha1.MonitoringDestination, s *corev1.Secret) {
+			mutate: func(_ *monitoringv1.MonitoringClass, _ *monitoringv1.MonitoringDestination, s *corev1.Secret) {
 				s.Name = "another-token"
 			},
 			message: `get credentials Secret "pmm-token" of MonitoringDestination "pmm"`,
 		},
 		"credentials Secret without token": {
-			mutate: func(_ *monitoringv1alpha1.MonitoringClass, _ *monitoringv1alpha1.MonitoringDestination, s *corev1.Secret) {
+			mutate: func(_ *monitoringv1.MonitoringClass, _ *monitoringv1.MonitoringDestination, s *corev1.Secret) {
 				s.Data = map[string][]byte{"apiKey": []byte(pmmTestToken)}
 			},
 			message: `missing key "token" required by authentication mode "ServiceAccountToken"`,
 		},
 		"class without agentImage": {
-			mutate: func(cl *monitoringv1alpha1.MonitoringClass, _ *monitoringv1alpha1.MonitoringDestination, _ *corev1.Secret) {
+			mutate: func(cl *monitoringv1.MonitoringClass, _ *monitoringv1.MonitoringDestination, _ *corev1.Secret) {
 				cl.Spec.ProviderManaged.AgentImage = ""
 			},
 			message: `MonitoringClass "pmm" sets no providerManaged.agentImage`,
@@ -366,7 +366,7 @@ func TestApplyPMMReportsRenderFailed(t *testing.T) {
 			if tt.mutate != nil {
 				tt.mutate(class, dst, token)
 			}
-			b := acceptedBinding("pmm", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged)
+			b := acceptedBinding("pmm", "pmm", oecorev1.MonitoringExecutionModeProviderManaged)
 			if tt.bindingParams != "" {
 				b.Spec.Parameters = &runtime.RawExtension{Raw: []byte(tt.bindingParams)}
 			}
@@ -378,7 +378,7 @@ func TestApplyPMMReportsRenderFailed(t *testing.T) {
 
 			reason, message, staged := c.MonitoringBindingResult(b.Name)
 			require.True(t, staged)
-			assert.Equal(t, monitoringv1alpha1.ReasonRenderFailed, reason)
+			assert.Equal(t, monitoringv1.ReasonRenderFailed, reason)
 			assert.Contains(t, message, tt.message)
 			assert.Equal(t, live.Spec.PMM, cluster.Spec.PMM, "a binding that fails to render keeps the live rendering")
 			err := k8s.Get(t.Context(), client.ObjectKey{Namespace: pmmTestNamespace, Name: "orders-pmm-secret"}, &corev1.Secret{})
@@ -403,7 +403,7 @@ func TestApplyPMMReturnsAPIErrors(t *testing.T) {
 			t.Parallel()
 
 			in := monitoredInstance("pmm")
-			b := acceptedBinding("pmm", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged)
+			b := acceptedBinding("pmm", "pmm", oecorev1.MonitoringExecutionModeProviderManaged)
 			_, k8s := newPMMTestContext(t, in, pmmClass(), pmmDestination(), pmmTokenSecret(), b, liveCluster())
 			c := controller.NewContext(t.Context(), interceptor.NewClient(k8s, funcs), in, common.ProviderName)
 
@@ -420,7 +420,7 @@ func TestApplyPMMReportsCredentialsReadFailure(t *testing.T) {
 	t.Parallel()
 
 	in := monitoredInstance("pmm")
-	b := acceptedBinding("pmm", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged)
+	b := acceptedBinding("pmm", "pmm", oecorev1.MonitoringExecutionModeProviderManaged)
 	live := liveCluster()
 	_, k8s := newPMMTestContext(t, in, pmmClass(), pmmDestination(), pmmTokenSecret(), b, live)
 	c := controller.NewContext(t.Context(), interceptor.NewClient(k8s, interceptor.Funcs{
@@ -437,7 +437,7 @@ func TestApplyPMMReportsCredentialsReadFailure(t *testing.T) {
 
 	reason, message, staged := c.MonitoringBindingResult(b.Name)
 	require.True(t, staged)
-	assert.Equal(t, monitoringv1alpha1.ReasonRenderFailed, reason)
+	assert.Equal(t, monitoringv1.ReasonRenderFailed, reason)
 	assert.Contains(t, message, "apiserver unavailable")
 	assert.Equal(t, live.Spec.PMM, cluster.Spec.PMM, "the live rendering is kept")
 }
@@ -445,17 +445,17 @@ func TestApplyPMMReportsCredentialsReadFailure(t *testing.T) {
 func TestApplyPMMDisabledWithoutPMMEntry(t *testing.T) {
 	t.Parallel()
 
-	prometheus := &monitoringv1alpha1.MonitoringClass{
+	prometheus := &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "prometheus"},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
-			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Metrics: true},
+		Spec: monitoringv1.MonitoringClassSpec{
+			ExtensionManaged: &monitoringv1.ExtensionManagedFulfilment{
+				Requires: monitoringv1.SourceRequirements{Metrics: &monitoringv1.MetricsRequirement{}},
 			},
 		},
 	}
 
 	tests := map[string]struct {
-		in   *corev1alpha1.Instance
+		in   *oecorev1.Instance
 		objs []client.Object
 		live *pgv2.PerconaPGCluster
 		// mirrorKept is whether the token Secret survives: the operator may
@@ -469,13 +469,13 @@ func TestApplyPMMDisabledWithoutPMMEntry(t *testing.T) {
 		},
 		"only an ExtensionManaged destination": {
 			in:         monitoredInstance("prometheus"),
-			objs:       []client.Object{prometheus, acceptedBinding("prometheus", "prometheus", corev1alpha1.MonitoringExecutionModeExtensionManaged)},
+			objs:       []client.Object{prometheus, acceptedBinding("prometheus", "prometheus", oecorev1.MonitoringExecutionModeExtensionManaged)},
 			live:       liveCluster(),
 			mirrorKept: true,
 		},
 		"pmm entry removed while its binding exists": {
 			in:         monitoredInstance(),
-			objs:       []client.Object{pmmClass(), pmmDestination(), pmmTokenSecret(), acceptedBinding("pmm", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged)},
+			objs:       []client.Object{pmmClass(), pmmDestination(), pmmTokenSecret(), acceptedBinding("pmm", "pmm", oecorev1.MonitoringExecutionModeProviderManaged)},
 			live:       liveCluster(),
 			mirrorKept: true,
 		},

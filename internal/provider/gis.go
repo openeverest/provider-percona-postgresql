@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	crunchyv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
 	corev1 "k8s.io/api/core/v1"
@@ -38,7 +38,7 @@ const gisInitSQLKey = "gis-init.sql"
 
 // engineGISEnabled returns the engine's gis.enabled parameter, false when
 // unset.
-func engineGISEnabled(engine corev1alpha1.ComponentSpec) (bool, error) {
+func engineGISEnabled(engine oecorev1.ComponentSpec) (bool, error) {
 	if engine.Parameters == nil || len(engine.Parameters.Raw) == 0 {
 		return false, nil
 	}
@@ -61,7 +61,7 @@ func engineGISEnabled(engine corev1alpha1.ComponentSpec) (bool, error) {
 // postgresqlGis catalog by engineVersion; there is no sensible fallback to
 // "same major, newest build" without risking an image built against a
 // different, incompatible PostgreSQL server ABI.
-func gisImageForVersion(spec *corev1alpha1.ProviderSpec, engineVersion string) (string, error) {
+func gisImageForVersion(spec *oecorev1.ProviderSpec, engineVersion string) (string, error) {
 	ct, ok := spec.ComponentTypes[componentTypePostgreSQLGis]
 	if !ok {
 		return "", fmt.Errorf("the provider's catalog has no %q component type for gis", componentTypePostgreSQLGis)
@@ -79,7 +79,7 @@ func gisImageForVersion(spec *corev1alpha1.ProviderSpec, engineVersion string) (
 
 // validateEngineGIS checks that the gis.enabled parameter, if true, resolves
 // to an image.
-func validateEngineGIS(spec *corev1alpha1.ProviderSpec, engine corev1alpha1.ComponentSpec, engineVersion string) error {
+func validateEngineGIS(spec *oecorev1.ProviderSpec, engine oecorev1.ComponentSpec, engineVersion string) error {
 	enabled, err := engineGISEnabled(engine)
 	if err != nil {
 		return err
@@ -105,7 +105,7 @@ func validateEngineGIS(spec *corev1alpha1.ProviderSpec, engine corev1alpha1.Comp
 // live is the cluster as it is now, used only to classify the restart's
 // severity (see engineRestartSeverity): a single running engine replica
 // turns the switch into an outage rather than a blip.
-func resolveEngineImage(c *controller.Context, live *pgv2.PerconaPGCluster, spec *corev1alpha1.ProviderSpec, engine corev1alpha1.ComponentSpec, engineVersion, existingImage string) (string, error) {
+func resolveEngineImage(c *controller.Context, live *pgv2.PerconaPGCluster, spec *oecorev1.ProviderSpec, engine oecorev1.ComponentSpec, engineVersion, existingImage string) (string, error) {
 	if engine.Image != "" {
 		return engine.Image, nil
 	}

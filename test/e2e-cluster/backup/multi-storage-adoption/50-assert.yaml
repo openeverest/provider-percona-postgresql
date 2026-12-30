@@ -25,7 +25,7 @@ status:
     (repos[?name == 'repo3'] | [0].replicaCreateBackupComplete): true
     (repos[?name == 'repo4'] | [0].stanzaCreated): true
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pg-multi

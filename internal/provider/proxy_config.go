@@ -6,7 +6,7 @@ import (
 	"maps"
 	"strings"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	"sigs.k8s.io/yaml"
 
@@ -20,7 +20,7 @@ import (
 // forwarded to Patroni as arbitrary typed values), PgBouncer's "global"
 // settings are strictly string-valued, so every parsed value is rendered back
 // to its JSON text form.
-func proxyConfigurationFromComponent(proxy corev1alpha1.ComponentSpec) (map[string]string, error) {
+func proxyConfigurationFromComponent(proxy oecorev1.ComponentSpec) (map[string]string, error) {
 	if proxy.Parameters == nil || len(proxy.Parameters.Raw) == 0 {
 		return nil, nil
 	}
@@ -60,7 +60,7 @@ func proxyConfigurationFromComponent(proxy corev1alpha1.ComponentSpec) (map[stri
 
 // validateProxyConfiguration checks that the proxy component's custom
 // configuration, if any, is well-formed.
-func validateProxyConfiguration(proxy corev1alpha1.ComponentSpec) error {
+func validateProxyConfiguration(proxy oecorev1.ComponentSpec) error {
 	_, err := proxyConfigurationFromComponent(proxy)
 	return err
 }
@@ -68,7 +68,7 @@ func validateProxyConfiguration(proxy corev1alpha1.ComponentSpec) error {
 // applyProxyConfiguration maps the proxy component's custom configuration
 // onto the operator CR's pgbouncer "global" settings, over the provider's
 // defaults.
-func applyProxyConfiguration(cluster *pgv2.PerconaPGCluster, proxy corev1alpha1.ComponentSpec) error {
+func applyProxyConfiguration(cluster *pgv2.PerconaPGCluster, proxy oecorev1.ComponentSpec) error {
 	global, err := proxyConfigurationFromComponent(proxy)
 	if err != nil {
 		return err

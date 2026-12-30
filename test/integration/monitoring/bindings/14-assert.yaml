@@ -18,7 +18,7 @@ spec:
       (config.global.auth_dbname == null): true
   (users[*].name): [postgres]
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pg-bindings

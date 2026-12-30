@@ -3,8 +3,8 @@ package provider
 import (
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	"github.com/stretchr/testify/assert"
@@ -33,7 +33,7 @@ func TestEngineGISEnabled(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := corev1alpha1.ComponentSpec{}
+			engine := oecorev1.ComponentSpec{}
 			if tt.params != "" {
 				engine.Parameters = &runtime.RawExtension{Raw: []byte(tt.params)}
 			}
@@ -48,12 +48,12 @@ func TestEngineGISEnabled(t *testing.T) {
 // keyed by postgresql version (per Percona's compatibility matrix), covering
 // a case where the paired postgis build's tag differs from the postgresql
 // version it's keyed by (17.10-1 -> postgis 17.10-2).
-func gisTestSpec() *corev1alpha1.ProviderSpec {
-	return &corev1alpha1.ProviderSpec{
-		ComponentTypes: map[string]corev1alpha1.ComponentType{
+func gisTestSpec() *oecorev1.ProviderSpec {
+	return &oecorev1.ProviderSpec{
+		ComponentTypes: map[string]oecorev1.ComponentType{
 			componentTypePostgreSQLGis: {
 				DefaultVersion: "18.7.1-2",
-				Versions: []corev1alpha1.ComponentVersion{
+				Versions: []oecorev1.ComponentVersion{
 					{Version: "17.10-1", Image: "percona/percona-distribution-postgresql-with-postgis:17.10-2"},
 					{Version: "17.12.1-2", Image: "percona/percona-distribution-postgresql-with-postgis:17.12.1-2"},
 					{Version: "18.7.1-2", Image: "percona/percona-distribution-postgresql-with-postgis:18.7.1-2"},
@@ -99,7 +99,7 @@ func TestGISImageForVersion(t *testing.T) {
 
 	t.Run("missing component type fails", func(t *testing.T) {
 		t.Parallel()
-		_, err := gisImageForVersion(&corev1alpha1.ProviderSpec{}, "18.7.1-2")
+		_, err := gisImageForVersion(&oecorev1.ProviderSpec{}, "18.7.1-2")
 		require.ErrorContains(t, err, "postgresqlGis")
 	})
 }
@@ -111,28 +111,28 @@ func TestValidateEngineGIS(t *testing.T) {
 
 	t.Run("disabled is always valid", func(t *testing.T) {
 		t.Parallel()
-		err := validateEngineGIS(spec, corev1alpha1.ComponentSpec{}, "99.1-1")
+		err := validateEngineGIS(spec, oecorev1.ComponentSpec{}, "99.1-1")
 		require.NoError(t, err)
 	})
 
 	t.Run("enabled with a paired version is valid", func(t *testing.T) {
 		t.Parallel()
-		engine := corev1alpha1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
+		engine := oecorev1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
 		err := validateEngineGIS(spec, engine, "18.7.1-2")
 		require.NoError(t, err)
 	})
 
 	t.Run("enabled with an unpaired version fails", func(t *testing.T) {
 		t.Parallel()
-		engine := corev1alpha1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
+		engine := oecorev1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
 		err := validateEngineGIS(spec, engine, "99.1-1")
 		require.ErrorContains(t, err, "no postgis image")
 	})
 }
 
-func gisTestContext(t *testing.T, maintenance *corev1alpha1.MaintenanceSpec) *controller.Context {
+func gisTestContext(t *testing.T, maintenance *oecorev1.MaintenanceSpec) *controller.Context {
 	t.Helper()
-	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
+	in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
 	in.Spec.Maintenance = maintenance
 	return controller.NewContext(t.Context(), nil, in, "percona-postgresql")
 }
@@ -152,14 +152,14 @@ func TestResolveEngineImage(t *testing.T) {
 	t.Parallel()
 
 	spec := gisTestSpec()
-	spec.ComponentTypes["postgresql"] = corev1alpha1.ComponentType{
+	spec.ComponentTypes["postgresql"] = oecorev1.ComponentType{
 		DefaultVersion: "18.7.1-2",
-		Versions: []corev1alpha1.ComponentVersion{
+		Versions: []oecorev1.ComponentVersion{
 			{Version: "18.7.1-2", Image: "percona/percona-distribution-postgresql:18.7.1-2"},
 			{Version: "14.25-2", Image: "percona/percona-distribution-postgresql:14.25-2"},
 		},
 	}
-	spec.Components = map[string]corev1alpha1.Component{
+	spec.Components = map[string]oecorev1.Component{
 		common.ComponentEngine: {Type: componentTypePostgreSQL},
 	}
 
@@ -175,7 +175,7 @@ func TestResolveEngineImage(t *testing.T) {
 	t.Run("explicit image wins", func(t *testing.T) {
 		t.Parallel()
 		c := gisTestContext(t, nil)
-		engine := corev1alpha1.ComponentSpec{Image: "custom/image:tag"}
+		engine := oecorev1.ComponentSpec{Image: "custom/image:tag"}
 		img, err := resolveEngineImage(c, live, spec, engine, "18.7.1-2", "")
 		require.NoError(t, err)
 		assert.Equal(t, "custom/image:tag", img)
@@ -184,7 +184,7 @@ func TestResolveEngineImage(t *testing.T) {
 	t.Run("new instance applies gis immediately", func(t *testing.T) {
 		t.Parallel()
 		c := gisTestContext(t, nil)
-		engine := corev1alpha1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
+		engine := oecorev1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
 		img, err := resolveEngineImage(c, live, spec, engine, "18.7.1-2", "")
 		require.NoError(t, err)
 		assert.Equal(t, gisImage, img)
@@ -194,7 +194,7 @@ func TestResolveEngineImage(t *testing.T) {
 	t.Run("same image needs no approval", func(t *testing.T) {
 		t.Parallel()
 		c := gisTestContext(t, nil)
-		engine := corev1alpha1.ComponentSpec{}
+		engine := oecorev1.ComponentSpec{}
 		img, err := resolveEngineImage(c, live, spec, engine, "18.7.1-2", plainImage)
 		require.NoError(t, err)
 		assert.Equal(t, plainImage, img)
@@ -204,7 +204,7 @@ func TestResolveEngineImage(t *testing.T) {
 	t.Run("plain version upgrade is not gated", func(t *testing.T) {
 		t.Parallel()
 		c := gisTestContext(t, nil)
-		engine := corev1alpha1.ComponentSpec{}
+		engine := oecorev1.ComponentSpec{}
 		img, err := resolveEngineImage(c, live, spec, engine, "18.7.1-2", "percona/percona-distribution-postgresql:14.25-2")
 		require.NoError(t, err)
 		assert.Equal(t, plainImage, img)
@@ -214,7 +214,7 @@ func TestResolveEngineImage(t *testing.T) {
 	t.Run("switching to gis on an existing instance is held without approval", func(t *testing.T) {
 		t.Parallel()
 		c := gisTestContext(t, nil)
-		engine := corev1alpha1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
+		engine := oecorev1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
 		img, err := resolveEngineImage(c, live, spec, engine, "18.7.1-2", plainImage)
 		require.NoError(t, err)
 		assert.Equal(t, plainImage, img, "kept the existing image until approved")
@@ -227,7 +227,7 @@ func TestResolveEngineImage(t *testing.T) {
 	t.Run("switching to gis on a single-replica instance is classified as downtime", func(t *testing.T) {
 		t.Parallel()
 		c := gisTestContext(t, nil)
-		engine := corev1alpha1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
+		engine := oecorev1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
 		img, err := resolveEngineImage(c, gisLiveCluster(1), spec, engine, "18.7.1-2", plainImage)
 		require.NoError(t, err)
 		assert.Equal(t, plainImage, img, "kept the existing image until approved")
@@ -240,8 +240,8 @@ func TestResolveEngineImage(t *testing.T) {
 	t.Run("switching to gis on an existing instance applies once approved", func(t *testing.T) {
 		t.Parallel()
 		token := "gis-image-" + gisImage
-		c := gisTestContext(t, &corev1alpha1.MaintenanceSpec{Approved: token})
-		engine := corev1alpha1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
+		c := gisTestContext(t, &oecorev1.MaintenanceSpec{Approved: token})
+		engine := oecorev1.ComponentSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{"gis":{"enabled":true}}`)}}
 		img, err := resolveEngineImage(c, live, spec, engine, "18.7.1-2", plainImage)
 		require.NoError(t, err)
 		assert.Equal(t, gisImage, img)
@@ -250,7 +250,7 @@ func TestResolveEngineImage(t *testing.T) {
 	t.Run("switching off gis is also gated", func(t *testing.T) {
 		t.Parallel()
 		c := gisTestContext(t, nil)
-		engine := corev1alpha1.ComponentSpec{}
+		engine := oecorev1.ComponentSpec{}
 		img, err := resolveEngineImage(c, live, spec, engine, "18.7.1-2", gisImage)
 		require.NoError(t, err)
 		assert.Equal(t, gisImage, img, "kept the existing gis image until approved")
@@ -264,7 +264,7 @@ func TestApplyGISInitSQL(t *testing.T) {
 	t.Run("disabled leaves the cluster untouched", func(t *testing.T) {
 		t.Parallel()
 		cluster := &pgv2.PerconaPGCluster{}
-		in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
+		in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
 		c := controller.NewContext(t.Context(), nil, in, "percona-postgresql")
 		require.NoError(t, applyGISInitSQL(c, cluster, false, true))
 		assert.Nil(t, cluster.Spec.DatabaseInitSQL)
@@ -273,7 +273,7 @@ func TestApplyGISInitSQL(t *testing.T) {
 	t.Run("enabled but not rolled out yet leaves the cluster untouched", func(t *testing.T) {
 		t.Parallel()
 		cluster := &pgv2.PerconaPGCluster{}
-		in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
+		in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
 		c := controller.NewContext(t.Context(), nil, in, "percona-postgresql")
 		require.NoError(t, applyGISInitSQL(c, cluster, true, false))
 		assert.Nil(t, cluster.Spec.DatabaseInitSQL, "must not race the still-rolling-out pods")
@@ -283,10 +283,10 @@ func TestApplyGISInitSQL(t *testing.T) {
 		t.Parallel()
 		scheme := runtime.NewScheme()
 		require.NoError(t, corev1.AddToScheme(scheme))
-		require.NoError(t, corev1alpha1.AddToScheme(scheme))
+		require.NoError(t, oecorev1.AddToScheme(scheme))
 		require.NoError(t, pgv2.AddToScheme(scheme))
 
-		in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
+		in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
 		k8s := fake.NewClientBuilder().WithScheme(scheme).WithObjects(in).Build()
 		c := controller.NewContext(t.Context(), k8s, in, "percona-postgresql")
 
@@ -312,9 +312,9 @@ func TestEngineImageRolledOut(t *testing.T) {
 		t.Helper()
 		scheme := runtime.NewScheme()
 		require.NoError(t, corev1.AddToScheme(scheme))
-		require.NoError(t, corev1alpha1.AddToScheme(scheme))
+		require.NoError(t, oecorev1.AddToScheme(scheme))
 
-		in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
+		in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-gis", Namespace: "default"}}
 		builder := fake.NewClientBuilder().WithScheme(scheme).WithObjects(in)
 		for _, p := range pods {
 			builder = builder.WithObjects(p)

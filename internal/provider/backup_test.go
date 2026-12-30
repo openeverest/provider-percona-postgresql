@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
 	"github.com/stretchr/testify/assert"
@@ -23,21 +23,21 @@ func TestResolvePointInTimeSource(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 	require.NoError(t, pgv2.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg-prod", Namespace: "everest"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
+				Storages: []oecorev1.InstanceBackupStorage{
 					{
 						StorageRef: apicommon.ObjectRef{Name: "minio-primary"},
-						PITR:       &corev1alpha1.InstanceBackupStoragePITR{Enabled: true},
+						PITR:       &oecorev1.InstanceBackupStoragePITR{Enabled: true},
 					},
 				},
 			},
@@ -60,13 +60,13 @@ func TestResolvePointInTimeSource(t *testing.T) {
 		},
 	}
 
-	mkRestore := func(pitr *backupv1alpha1.DataSourcePointInTime) *backupv1alpha1.Restore {
-		return &backupv1alpha1.Restore{
+	mkRestore := func(pitr *backupv1.DataSourcePointInTime) *backupv1.Restore {
+		return &backupv1.Restore{
 			ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: "everest"},
-			Spec: backupv1alpha1.RestoreSpec{
+			Spec: backupv1.RestoreSpec{
 				InstanceRef: apicommon.ObjectRef{Name: "pg-prod"},
-				DataSource: backupv1alpha1.DataSource{
-					Type:        backupv1alpha1.DataSourceTypePointInTime,
+				DataSource: backupv1.DataSource{
+					Type:        backupv1.DataSourceTypePointInTime,
 					PointInTime: pitr,
 				},
 			},
@@ -78,8 +78,8 @@ func TestResolvePointInTimeSource(t *testing.T) {
 		k8sClient := fake.NewClientBuilder().
 			WithScheme(scheme).
 			WithObjects(append(restores, inst, pg)...).
-			WithIndex(&backupv1alpha1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
-				return []string{obj.(*backupv1alpha1.Restore).Spec.InstanceRef.Name}
+			WithIndex(&backupv1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
+				return []string{obj.(*backupv1.Restore).Spec.InstanceRef.Name}
 			}).
 			Build()
 		return controller.NewContext(context.Background(), k8sClient, inst, "percona-postgresql")
@@ -89,9 +89,9 @@ func TestResolvePointInTimeSource(t *testing.T) {
 		t.Parallel()
 
 		date := metav1.NewTime(time.Date(2026, 8, 1, 15, 30, 0, 0, time.FixedZone("CEST", 2*3600)))
-		repo, options, pending, err := resolvePointInTimeSource(newCtx(), mkRestore(&backupv1alpha1.DataSourcePointInTime{
-			Source:         backupv1alpha1.StreamSource{StorageRef: apicommon.ObjectRef{Name: "minio-primary"}},
-			RecoveryTarget: backupv1alpha1.RecoveryTargetDate,
+		repo, options, pending, err := resolvePointInTimeSource(newCtx(), mkRestore(&backupv1.DataSourcePointInTime{
+			Source:         backupv1.StreamSource{StorageRef: apicommon.ObjectRef{Name: "minio-primary"}},
+			RecoveryTarget: backupv1.RecoveryTargetDate,
 			Date:           &date,
 		}), nil)
 
@@ -108,9 +108,9 @@ func TestResolvePointInTimeSource(t *testing.T) {
 	t.Run("latest target needs no options", func(t *testing.T) {
 		t.Parallel()
 
-		repo, options, pending, err := resolvePointInTimeSource(newCtx(), mkRestore(&backupv1alpha1.DataSourcePointInTime{
-			Source:         backupv1alpha1.StreamSource{StorageRef: apicommon.ObjectRef{Name: "minio-primary"}},
-			RecoveryTarget: backupv1alpha1.RecoveryTargetLatest,
+		repo, options, pending, err := resolvePointInTimeSource(newCtx(), mkRestore(&backupv1.DataSourcePointInTime{
+			Source:         backupv1.StreamSource{StorageRef: apicommon.ObjectRef{Name: "minio-primary"}},
+			RecoveryTarget: backupv1.RecoveryTargetLatest,
 		}), nil)
 
 		require.NoError(t, err)
@@ -123,30 +123,30 @@ func TestResolvePointInTimeSource(t *testing.T) {
 	t.Run("another instance's stream is rejected", func(t *testing.T) {
 		t.Parallel()
 
-		_, _, pending, err := resolvePointInTimeSource(newCtx(), mkRestore(&backupv1alpha1.DataSourcePointInTime{
-			Source: backupv1alpha1.StreamSource{
+		_, _, pending, err := resolvePointInTimeSource(newCtx(), mkRestore(&backupv1.DataSourcePointInTime{
+			Source: backupv1.StreamSource{
 				InstanceRef: &apicommon.ObjectRef{Name: "pg-other"},
 				StorageRef:  apicommon.ObjectRef{Name: "minio-primary"},
 			},
-			RecoveryTarget: backupv1alpha1.RecoveryTargetLatest,
+			RecoveryTarget: backupv1.RecoveryTargetLatest,
 		}), nil)
 
 		require.NoError(t, err)
 		require.NotNil(t, pending)
-		assert.Equal(t, backupv1alpha1.RestoreStateFailed, pending.State)
+		assert.Equal(t, backupv1.RestoreStateFailed, pending.State)
 	})
 
 	t.Run("unregistered storage waits", func(t *testing.T) {
 		t.Parallel()
 
-		_, _, pending, err := resolvePointInTimeSource(newCtx(), mkRestore(&backupv1alpha1.DataSourcePointInTime{
-			Source:         backupv1alpha1.StreamSource{StorageRef: apicommon.ObjectRef{Name: "unknown"}},
-			RecoveryTarget: backupv1alpha1.RecoveryTargetLatest,
+		_, _, pending, err := resolvePointInTimeSource(newCtx(), mkRestore(&backupv1.DataSourcePointInTime{
+			Source:         backupv1.StreamSource{StorageRef: apicommon.ObjectRef{Name: "unknown"}},
+			RecoveryTarget: backupv1.RecoveryTargetLatest,
 		}), nil)
 
 		require.NoError(t, err)
 		require.NotNil(t, pending)
-		assert.Equal(t, backupv1alpha1.RestoreStatePending, pending.State)
+		assert.Equal(t, backupv1.RestoreStatePending, pending.State)
 	})
 
 	// An in-place restore that started after the target leaves a newer
@@ -156,20 +156,20 @@ func TestResolvePointInTimeSource(t *testing.T) {
 		ts := metav1.NewTime(time.Date(2026, 11, 14, hour, minute, 0, 0, time.UTC))
 		return &ts
 	}
-	mkInPlace := func(name string, created, started *metav1.Time, state backupv1alpha1.RestoreState) *backupv1alpha1.Restore {
-		return &backupv1alpha1.Restore{
+	mkInPlace := func(name string, created, started *metav1.Time, state backupv1.RestoreState) *backupv1.Restore {
+		return &backupv1.Restore{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "everest", CreationTimestamp: *created},
-			Spec: backupv1alpha1.RestoreSpec{
+			Spec: backupv1.RestoreSpec{
 				InstanceRef: apicommon.ObjectRef{Name: "pg-prod"},
-				DataSource:  backupv1alpha1.DataSource{Type: backupv1alpha1.DataSourceTypeBackup},
+				DataSource:  backupv1.DataSource{Type: backupv1.DataSourceTypeBackup},
 			},
-			Status: backupv1alpha1.RestoreStatus{StartedAt: started, State: state},
+			Status: backupv1.RestoreStatus{StartedAt: started, State: state},
 		}
 	}
-	mkPITR := func(recoveryTarget backupv1alpha1.RecoveryTarget) *backupv1alpha1.Restore {
+	mkPITR := func(recoveryTarget backupv1.RecoveryTarget) *backupv1.Restore {
 		date := metav1.NewTime(target)
-		r := mkRestore(&backupv1alpha1.DataSourcePointInTime{
-			Source:         backupv1alpha1.StreamSource{StorageRef: apicommon.ObjectRef{Name: "minio-primary"}},
+		r := mkRestore(&backupv1.DataSourcePointInTime{
+			Source:         backupv1.StreamSource{StorageRef: apicommon.ObjectRef{Name: "minio-primary"}},
 			RecoveryTarget: recoveryTarget,
 			Date:           &date,
 		})
@@ -179,55 +179,55 @@ func TestResolvePointInTimeSource(t *testing.T) {
 
 	tests := []struct {
 		name           string
-		recoveryTarget backupv1alpha1.RecoveryTarget
-		earlier        *backupv1alpha1.Restore
-		wantState      backupv1alpha1.RestoreState // "" means no status: options are built
+		recoveryTarget backupv1.RecoveryTarget
+		earlier        *backupv1.Restore
+		wantState      backupv1.RestoreState // "" means no status: options are built
 		wantInMessage  string
 	}{
 		{
 			name:           "no other restore",
-			recoveryTarget: backupv1alpha1.RecoveryTargetDate,
+			recoveryTarget: backupv1.RecoveryTargetDate,
 		},
 		{
 			name:           "earlier restore started before the target",
-			recoveryTarget: backupv1alpha1.RecoveryTargetDate,
-			earlier:        mkInPlace("before", at(7, 30), at(7, 31), backupv1alpha1.RestoreStateSucceeded),
+			recoveryTarget: backupv1.RecoveryTargetDate,
+			earlier:        mkInPlace("before", at(7, 30), at(7, 31), backupv1.RestoreStateSucceeded),
 		},
 		{
 			name:           "earlier restore started after the target",
-			recoveryTarget: backupv1alpha1.RecoveryTargetDate,
-			earlier:        mkInPlace("after", at(7, 50), at(7, 51), backupv1alpha1.RestoreStateSucceeded),
-			wantState:      backupv1alpha1.RestoreStateFailed,
+			recoveryTarget: backupv1.RecoveryTargetDate,
+			earlier:        mkInPlace("after", at(7, 50), at(7, 51), backupv1.RestoreStateSucceeded),
+			wantState:      backupv1.RestoreStateFailed,
 			wantInMessage:  `Restore "after" started at 2026-11-14T07:51:00Z`,
 		},
 		{
 			name:           "earlier failed restore that started after the target",
-			recoveryTarget: backupv1alpha1.RecoveryTargetDate,
-			earlier:        mkInPlace("failed-after", at(7, 50), at(7, 51), backupv1alpha1.RestoreStateFailed),
-			wantState:      backupv1alpha1.RestoreStateFailed,
+			recoveryTarget: backupv1.RecoveryTargetDate,
+			earlier:        mkInPlace("failed-after", at(7, 50), at(7, 51), backupv1.RestoreStateFailed),
+			wantState:      backupv1.RestoreStateFailed,
 			wantInMessage:  `Restore "failed-after"`,
 		},
 		{
 			name:           "earlier restore not started yet",
-			recoveryTarget: backupv1alpha1.RecoveryTargetDate,
-			earlier:        mkInPlace("queued", at(7, 55), nil, backupv1alpha1.RestoreStatePending),
-			wantState:      backupv1alpha1.RestoreStatePending,
+			recoveryTarget: backupv1.RecoveryTargetDate,
+			earlier:        mkInPlace("queued", at(7, 55), nil, backupv1.RestoreStatePending),
+			wantState:      backupv1.RestoreStatePending,
 			wantInMessage:  `Waiting for Restore "queued"`,
 		},
 		{
 			name:           "earlier restore failed without starting",
-			recoveryTarget: backupv1alpha1.RecoveryTargetDate,
-			earlier:        mkInPlace("rejected", at(7, 55), nil, backupv1alpha1.RestoreStateFailed),
+			recoveryTarget: backupv1.RecoveryTargetDate,
+			earlier:        mkInPlace("rejected", at(7, 55), nil, backupv1.RestoreStateFailed),
 		},
 		{
 			name:           "restore created after this one is ignored",
-			recoveryTarget: backupv1alpha1.RecoveryTargetDate,
-			earlier:        mkInPlace("later", at(8, 5), at(8, 6), backupv1alpha1.RestoreStateSucceeded),
+			recoveryTarget: backupv1.RecoveryTargetDate,
+			earlier:        mkInPlace("later", at(8, 5), at(8, 6), backupv1.RestoreStateSucceeded),
 		},
 		{
 			name:           "latest target is not checked",
-			recoveryTarget: backupv1alpha1.RecoveryTargetLatest,
-			earlier:        mkInPlace("after", at(7, 50), at(7, 51), backupv1alpha1.RestoreStateSucceeded),
+			recoveryTarget: backupv1.RecoveryTargetLatest,
+			earlier:        mkInPlace("after", at(7, 50), at(7, 51), backupv1.RestoreStateSucceeded),
 		},
 	}
 	for _, tt := range tests {
@@ -248,7 +248,7 @@ func TestResolvePointInTimeSource(t *testing.T) {
 				require.Nil(t, status)
 				require.NotNil(t, repo)
 				assert.Equal(t, "repo1", *repo)
-				if tt.recoveryTarget == backupv1alpha1.RecoveryTargetDate {
+				if tt.recoveryTarget == backupv1.RecoveryTargetDate {
 					assert.Equal(t, []string{"--type=time", `--target="2026-11-14 07:48:02+00:00"`}, options)
 				}
 				return
@@ -266,27 +266,27 @@ func TestResolveBackupSource(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, pgv2.AddToScheme(scheme))
 
 	repo1 := "repo1"
-	sourceInstance := &corev1alpha1.Instance{
+	sourceInstance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg-src", Namespace: "everest"},
 	}
-	destInstance := &corev1alpha1.Instance{
+	destInstance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg-dest", Namespace: "everest"},
 	}
-	sourceBackup := &backupv1alpha1.Backup{
+	sourceBackup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "src-backup", Namespace: "everest"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:        backupv1alpha1.BackupOriginTypeInstance,
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:        backupv1.BackupOriginTypeInstance,
 				InstanceRef: &apicommon.ObjectRef{Name: "pg-src"},
 			},
 			StorageRef: apicommon.ObjectRef{Name: "minio"},
 		},
-		Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateSucceeded},
+		Status: backupv1.BackupStatus{State: backupv1.BackupStateSucceeded},
 	}
 	opBackup := &pgv2.PerconaPGBackup{
 		ObjectMeta: metav1.ObjectMeta{Name: "src-backup", Namespace: "everest"},
@@ -294,14 +294,14 @@ func TestResolveBackupSource(t *testing.T) {
 		Status:     pgv2.PerconaPGBackupStatus{State: pgv2.BackupSucceeded, BackupName: "20260903-090125F"},
 	}
 
-	mkRestore := func(instance string) *backupv1alpha1.Restore {
-		return &backupv1alpha1.Restore{
+	mkRestore := func(instance string) *backupv1.Restore {
+		return &backupv1.Restore{
 			ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: "everest"},
-			Spec: backupv1alpha1.RestoreSpec{
+			Spec: backupv1.RestoreSpec{
 				InstanceRef: apicommon.ObjectRef{Name: instance},
-				DataSource: backupv1alpha1.DataSource{
-					Type:   backupv1alpha1.DataSourceTypeBackup,
-					Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "src-backup"}},
+				DataSource: backupv1.DataSource{
+					Type:   backupv1.DataSourceTypeBackup,
+					Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "src-backup"}},
 				},
 			},
 		}
@@ -338,7 +338,7 @@ func TestResolveBackupSource(t *testing.T) {
 
 		require.NoError(t, err)
 		require.NotNil(t, pending)
-		assert.Equal(t, backupv1alpha1.RestoreStateFailed, pending.State)
+		assert.Equal(t, backupv1.RestoreStateFailed, pending.State)
 		assert.Contains(t, pending.Message, "not supported")
 	})
 }
@@ -351,18 +351,18 @@ func TestImmutableBackupSpecChangeMessage(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 	require.NoError(t, pgv2.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg-prod", Namespace: "everest"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
+				Storages: []oecorev1.InstanceBackupStorage{
 					{StorageRef: apicommon.ObjectRef{Name: "s3-main"}},
 				},
 			},
@@ -385,10 +385,10 @@ func TestImmutableBackupSpecChangeMessage(t *testing.T) {
 		return controller.NewContext(context.Background(), k8sClient, instance.DeepCopy(), "percona-postgresql")
 	}
 	repo1 := "repo1"
-	backup := &backupv1alpha1.Backup{
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "everest"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin:     backupv1alpha1.BackupOrigin{InstanceRef: &apicommon.ObjectRef{Name: "pg-prod"}},
+		Spec: backupv1.BackupSpec{
+			Origin:     backupv1.BackupOrigin{InstanceRef: &apicommon.ObjectRef{Name: "pg-prod"}},
 			StorageRef: apicommon.ObjectRef{Name: "s3-main"},
 		},
 	}
@@ -418,4 +418,3 @@ func TestImmutableBackupSpecChangeMessage(t *testing.T) {
 		assert.NotEmpty(t, immutableBackupSpecChangeMessage(newCtx(), opBackup, backup))
 	})
 }
-

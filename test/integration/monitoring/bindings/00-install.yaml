@@ -1,7 +1,7 @@
 ---
 # The monitoring-pmm chart's pmm class, rendered with its default values and
 # without its display fields and UI hints, under a test-local name.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: pmm-it
@@ -50,7 +50,7 @@ spec:
                 x-kubernetes-int-or-string: true
 ---
 # A minimal prometheus class, under a test-local name.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: prometheus-it
@@ -58,7 +58,7 @@ spec:
   controllerName: test.openeverest.io/percona-postgresql-it
   extensionManaged:
     requires:
-      metrics: true
+      metrics: {}
   authModes:
     - name: Anonymous
   destinationParametersSchema:
@@ -71,7 +71,7 @@ spec:
             type: string
 ---
 # A minimal victoriametrics class, under a test-local name.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: victoriametrics-it
@@ -79,7 +79,7 @@ spec:
   controllerName: test.openeverest.io/percona-postgresql-it
   extensionManaged:
     requires:
-      metrics: true
+      metrics: {}
   authModes:
     - name: Anonymous
   destinationParametersSchema:
@@ -99,7 +99,7 @@ type: Opaque
 data:
   token: YWJjZGVm
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringDestination
 metadata:
   name: pmm-it
@@ -113,7 +113,7 @@ spec:
     credentialsSecretRef:
       name: pmm-it-token
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringDestination
 metadata:
   name: prometheus-it
@@ -124,7 +124,7 @@ spec:
     podMonitorLabels:
       release: kps
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringDestination
 metadata:
   name: victoriametrics-it

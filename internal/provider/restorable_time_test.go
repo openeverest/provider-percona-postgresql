@@ -11,8 +11,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 func TestOperatorTracksRestorableTimeSafely(t *testing.T) {
@@ -64,9 +64,9 @@ func TestTracksRestorableTime(t *testing.T) {
 
 // restorableTimeContext returns a Context for an Instance with maintenance;
 // decideRestorableTimeTracking reads nothing through the client.
-func restorableTimeContext(t *testing.T, maintenance *corev1alpha1.MaintenanceSpec) *controller.Context {
+func restorableTimeContext(t *testing.T, maintenance *oecorev1.MaintenanceSpec) *controller.Context {
 	t.Helper()
-	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg", Namespace: "db"}}
+	in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg", Namespace: "db"}}
 	in.Spec.Maintenance = maintenance
 	return controller.NewContext(t.Context(), nil, in, "percona-postgresql")
 }
@@ -138,7 +138,7 @@ func TestDecideRestorableTimeTracking(t *testing.T) {
 
 	t.Run("an existing cluster turns tracking on once approved", func(t *testing.T) {
 		t.Parallel()
-		c := restorableTimeContext(t, &corev1alpha1.MaintenanceSpec{Approved: "track-restorable-time-3.1.2"})
+		c := restorableTimeContext(t, &oecorev1.MaintenanceSpec{Approved: "track-restorable-time-3.1.2"})
 
 		assert.True(t, decideRestorableTimeTracking(c, trackingCluster(false), fixed))
 		assert.Empty(t, c.GetPendingMaintenance())
@@ -294,10 +294,10 @@ func TestBackupStorageStatuses_ReportsWindowWhenTracked(t *testing.T) {
 		},
 	}
 
-	statuses := func(t *testing.T, track bool, backups ...client.Object) []corev1alpha1.InstanceBackupStorageStatus {
+	statuses := func(t *testing.T, track bool, backups ...client.Object) []oecorev1.InstanceBackupStorageStatus {
 		t.Helper()
 		in := backupInstance("aws")
-		in.Spec.Backup.Storages[0].PITR = &corev1alpha1.InstanceBackupStoragePITR{Enabled: true}
+		in.Spec.Backup.Storages[0].PITR = &oecorev1.InstanceBackupStoragePITR{Enabled: true}
 		live := trackingCluster(track)
 		live.Name, live.Namespace = "pg", repoTestNamespace
 		live.Annotations = map[string]string{repoSlotMapAnnotation: `{"aws":0}`}
@@ -315,7 +315,7 @@ func TestBackupStorageStatuses_ReportsWindowWhenTracked(t *testing.T) {
 		got := statuses(t, true, backup.DeepCopy())
 
 		assert.Equal(t, "aws", got[0].Name)
-		assert.Equal(t, corev1alpha1.PITRStateAvailable, got[0].PITR.State)
+		assert.Equal(t, oecorev1.PITRStateAvailable, got[0].PITR.State)
 		assert.Equal(t, pitrReasonWindowAvailable, got[0].PITR.Reason)
 		assert.True(t, completed.Equal(got[0].PITR.EarliestRestorableTime), "earliest is the backup's completion")
 		assert.True(t, restorable.Equal(got[0].PITR.LatestRestorableTime), "latest is the operator's restorable time")
@@ -327,7 +327,7 @@ func TestBackupStorageStatuses_ReportsWindowWhenTracked(t *testing.T) {
 		unstamped.Status.LatestRestorableTime = pgv2.PITRestoreDateTime{}
 		got := statuses(t, false, unstamped)
 
-		assert.Equal(t, corev1alpha1.PITRStateUnavailable, got[0].PITR.State)
+		assert.Equal(t, oecorev1.PITRStateUnavailable, got[0].PITR.State)
 		assert.Equal(t, pitrReasonNotTracked, got[0].PITR.Reason)
 	})
 }

@@ -23,9 +23,9 @@ import (
 	"strconv"
 	"strings"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
@@ -64,7 +64,7 @@ const (
 // Reasons explaining why clients cannot connect, or why that is unknown.
 const (
 	reasonPaused                   = "Paused"
-	reasonRestoring                = corev1alpha1.ConditionRestoring
+	reasonRestoring                = oecorev1.ConditionRestoring
 	reasonNoPrimary                = "NoPrimary"
 	reasonPrimaryServiceUnreadable = "PrimaryServiceUnreadable"
 	reasonNoPGBouncerReady         = "NoPGBouncerReady"
@@ -401,11 +401,11 @@ func observe(o observation) controller.Status {
 	}
 
 	if o.restore != "" {
-		status = status.WithOperation(corev1alpha1.ConditionRestoring, corev1alpha1.ConditionRestoring,
+		status = status.WithOperation(oecorev1.ConditionRestoring, oecorev1.ConditionRestoring,
 			fmt.Sprintf("Restore %s is running", o.restore))
 	}
 	if o.storage.resizing {
-		status = status.WithOperation(corev1alpha1.ConditionStorageResizing, reasonResizingVolumes,
+		status = status.WithOperation(oecorev1.ConditionStorageResizing, reasonResizingVolumes,
 			"The volumes are being resized")
 	}
 
@@ -619,7 +619,7 @@ func withUpgrade(status controller.Status, cluster *pgv2.PerconaPGCluster, pods 
 		return status
 	}
 	slices.Sort(previous)
-	return status.WithOperation(corev1alpha1.ConditionUpgrading, reasonRollingOutImage,
+	return status.WithOperation(oecorev1.ConditionUpgrading, reasonRollingOutImage,
 		fmt.Sprintf("Rolling out image %s (%d of %d PostgreSQL pods still run %s)", want, len(previous), total, previous[0]))
 }
 
@@ -627,7 +627,7 @@ func withUpgrade(status controller.Status, cluster *pgv2.PerconaPGCluster, pods 
 // its replicas, or the component's default when it leaves them unset. It
 // returns false when the Instance has no such component, which Validate
 // rejects for both components.
-func componentReplicas(in *corev1alpha1.Instance, name string) (int32, bool) {
+func componentReplicas(in *oecorev1.Instance, name string) (int32, bool) {
 	component, ok := in.Spec.Components[name]
 	if !ok {
 		return 0, false
@@ -745,8 +745,8 @@ func connectionDetails(c *controller.Context, cluster *pgv2.PerconaPGCluster) (c
 }
 
 // restoreRunning reports whether a Restore in this state has not ended.
-func restoreRunning(state backupv1alpha1.RestoreState) bool {
-	return state == "" || state == backupv1alpha1.RestoreStatePending || state == backupv1alpha1.RestoreStateRunning
+func restoreRunning(state backupv1.RestoreState) bool {
+	return state == "" || state == backupv1.RestoreStatePending || state == backupv1.RestoreStateRunning
 }
 
 // isSet reports whether an optional flag is set to true.

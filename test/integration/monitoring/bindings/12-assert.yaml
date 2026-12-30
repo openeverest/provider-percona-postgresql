@@ -1,6 +1,6 @@
 # The victoriametrics entry resolves to ExtensionManaged like the prometheus
 # entry it replaces.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringBinding
 metadata:
   labels:
@@ -31,7 +31,7 @@ spec:
         - name: pgbouncer-exporter
 ---
 # The published endpoints are the ones the prometheus entry was scraping.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pg-bindings

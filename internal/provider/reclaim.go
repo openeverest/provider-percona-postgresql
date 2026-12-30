@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -20,7 +20,7 @@ const (
 )
 
 // validateStorageReclaimPolicy checks the engine's storageReclaimPolicy.
-func validateStorageReclaimPolicy(engine corev1alpha1.ComponentSpec) error {
+func validateStorageReclaimPolicy(engine oecorev1.ComponentSpec) error {
 	if engine.Parameters == nil || len(engine.Parameters.Raw) == 0 {
 		return nil
 	}
@@ -38,7 +38,7 @@ func validateStorageReclaimPolicy(engine corev1alpha1.ComponentSpec) error {
 // deleteStorageRequested reports whether the data volumes go away with the
 // Instance: unless asked to Retain them, they do. A value that cannot be read
 // keeps them, since deletion cannot be undone.
-func deleteStorageRequested(instance *corev1alpha1.Instance) bool {
+func deleteStorageRequested(instance *oecorev1.Instance) bool {
 	engine := instance.Spec.Components[common.ComponentEngine]
 	if engine.Parameters == nil || len(engine.Parameters.Raw) == 0 {
 		return true

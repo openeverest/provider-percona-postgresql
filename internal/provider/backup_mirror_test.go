@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
@@ -28,18 +28,18 @@ func TestMirrorScheduledBackup(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, pgv2.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "inst-0hc", Namespace: "default"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
-				Storages: []corev1alpha1.InstanceBackupStorage{{
+				Storages: []oecorev1.InstanceBackupStorage{{
 					StorageRef: apicommon.ObjectRef{Name: "my-storage"},
-					Schedules: []corev1alpha1.InstanceBackupSchedule{
+					Schedules: []oecorev1.InstanceBackupSchedule{
 						{Name: "nightly-full", Enabled: true, Cron: "0 2 * * *"}, // no Parameters -> type defaults to full
 					},
 				}},
@@ -86,7 +86,7 @@ func TestMirrorScheduledBackup(t *testing.T) {
 	require.Equal(t, "nightly-full", mirror.Spec.ScheduleName,
 		"schedule name should be the configured schedule's user-facing Name, resolved by matching its effective type")
 	require.Equal(t, "my-storage", mirror.Spec.StorageRef.Name, "storage name should be resolved from slot map")
-	require.Equal(t, backupv1alpha1.BackupOriginTypeInstance, mirror.Spec.Origin.Type)
+	require.Equal(t, backupv1.BackupOriginTypeInstance, mirror.Spec.Origin.Type)
 	require.Equal(t, "inst-0hc", mirror.Spec.Origin.InstanceRef.Name)
 	require.Equal(t, "pg", mirror.Spec.ClassRef.Name)
 	require.Len(t, mirror.OwnerReferences, 1)
@@ -103,14 +103,14 @@ func TestMirrorSkipsOnDemandBackup(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, pgv2.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "inst-pg", Namespace: "my-special-place"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
 			},
 		},
@@ -128,7 +128,7 @@ func TestMirrorSkipsOnDemandBackup(t *testing.T) {
 				annotationPGBackrestBackupJobType: "manual",
 			},
 			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: backupv1alpha1.GroupVersion.String(),
+				APIVersion: backupv1.GroupVersion.String(),
 				Kind:       "Backup",
 				Name:       "manual-backup",
 				UID:        "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
@@ -150,14 +150,14 @@ func TestMirrorSkipsReplicaCreateBackup(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, pgv2.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "inst-pg", Namespace: "my-special-place"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
-			Backup:      &corev1alpha1.InstanceBackupSpec{ClassRef: apicommon.ObjectRef{Name: "pg"}},
+			Backup:      &oecorev1.InstanceBackupSpec{ClassRef: apicommon.ObjectRef{Name: "pg"}},
 		},
 	}
 
@@ -199,14 +199,14 @@ func TestMirrorSkipsWhenNoSlotMap(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, pgv2.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "inst-pg", Namespace: "my-special-place"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
-			Backup:      &corev1alpha1.InstanceBackupSpec{ClassRef: apicommon.ObjectRef{Name: "pg"}},
+			Backup:      &oecorev1.InstanceBackupSpec{ClassRef: apicommon.ObjectRef{Name: "pg"}},
 		},
 	}
 
@@ -247,18 +247,18 @@ func TestMirrorScheduledBackupIncremental(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, pgv2.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "inst-0hc", Namespace: "default"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
-				Storages: []corev1alpha1.InstanceBackupStorage{{
+				Storages: []oecorev1.InstanceBackupStorage{{
 					StorageRef: apicommon.ObjectRef{Name: "bucket-2"},
-					Schedules: []corev1alpha1.InstanceBackupSchedule{
+					Schedules: []oecorev1.InstanceBackupSchedule{
 						{Name: "hourly-incr", Enabled: true, Cron: "0 * * * *", Parameters: raw(`{"type":"incr"}`)},
 					},
 				}},
@@ -369,24 +369,24 @@ func TestDeriveBackupType(t *testing.T) {
 func TestApplyRetentionConfig(t *testing.T) {
 	t.Parallel()
 
-	count := func(n int32) *corev1alpha1.BackupScheduleRetention {
-		return &corev1alpha1.BackupScheduleRetention{Type: corev1alpha1.BackupScheduleRetentionTypeCount, Count: &n}
+	count := func(n int32) *oecorev1.BackupScheduleRetention {
+		return &oecorev1.BackupScheduleRetention{Type: oecorev1.BackupScheduleRetentionTypeCount, Count: &n}
 	}
-	window := func(d string) *corev1alpha1.BackupScheduleRetention {
-		return &corev1alpha1.BackupScheduleRetention{Type: corev1alpha1.BackupScheduleRetentionTypeTime, Duration: d}
+	window := func(d string) *oecorev1.BackupScheduleRetention {
+		return &oecorev1.BackupScheduleRetention{Type: oecorev1.BackupScheduleRetentionTypeTime, Duration: d}
 	}
 
 	tests := []struct {
 		name      string
 		repoName  string
-		schedules []corev1alpha1.InstanceBackupSchedule
+		schedules []oecorev1.InstanceBackupSchedule
 		wantKeys  map[string]string
 		wantErr   string
 	}{
 		{
 			name:     "full backup with retention",
 			repoName: "repo1",
-			schedules: []corev1alpha1.InstanceBackupSchedule{
+			schedules: []oecorev1.InstanceBackupSchedule{
 				{Name: "nightly", Enabled: true, Cron: "0 2 * * *", Retention: count(3)},
 			},
 			wantKeys: map[string]string{
@@ -397,7 +397,7 @@ func TestApplyRetentionConfig(t *testing.T) {
 		{
 			name:     "differential backup with retention",
 			repoName: "repo2",
-			schedules: []corev1alpha1.InstanceBackupSchedule{
+			schedules: []oecorev1.InstanceBackupSchedule{
 				{Name: "weekly-diff", Enabled: true, Cron: "0 3 * * *", Retention: count(5), Parameters: raw(`{"type":"diff"}`)},
 			},
 			wantKeys: map[string]string{
@@ -407,7 +407,7 @@ func TestApplyRetentionConfig(t *testing.T) {
 		{
 			name:     "unset retention means no config",
 			repoName: "repo1",
-			schedules: []corev1alpha1.InstanceBackupSchedule{
+			schedules: []oecorev1.InstanceBackupSchedule{
 				{Name: "full", Enabled: true, Cron: "0 2 * * *"},
 			},
 			wantKeys: map[string]string{},
@@ -415,7 +415,7 @@ func TestApplyRetentionConfig(t *testing.T) {
 		{
 			name:     "disabled schedule skipped",
 			repoName: "repo1",
-			schedules: []corev1alpha1.InstanceBackupSchedule{
+			schedules: []oecorev1.InstanceBackupSchedule{
 				{Name: "full", Enabled: false, Cron: "0 2 * * *", Retention: count(3)},
 			},
 			wantKeys: map[string]string{},
@@ -423,7 +423,7 @@ func TestApplyRetentionConfig(t *testing.T) {
 		{
 			name:     "no parameters set defaults to full retention",
 			repoName: "repo1",
-			schedules: []corev1alpha1.InstanceBackupSchedule{
+			schedules: []oecorev1.InstanceBackupSchedule{
 				{Name: "nightly", Enabled: true, Cron: "0 2 * * *", Retention: count(1)},
 			},
 			wantKeys: map[string]string{
@@ -434,7 +434,7 @@ func TestApplyRetentionConfig(t *testing.T) {
 		{
 			name:     "time retention in days",
 			repoName: "repo1",
-			schedules: []corev1alpha1.InstanceBackupSchedule{
+			schedules: []oecorev1.InstanceBackupSchedule{
 				{Name: "full", Enabled: true, Cron: "0 2 * * *", Retention: window("30d")},
 			},
 			wantKeys: map[string]string{
@@ -445,7 +445,7 @@ func TestApplyRetentionConfig(t *testing.T) {
 		{
 			name:     "time retention in weeks converts to days",
 			repoName: "repo1",
-			schedules: []corev1alpha1.InstanceBackupSchedule{
+			schedules: []oecorev1.InstanceBackupSchedule{
 				{Name: "hourly-incr", Enabled: true, Cron: "0 * * * *", Retention: window("4w"), Parameters: raw(`{"type":"incr"}`)},
 			},
 			wantKeys: map[string]string{
@@ -456,7 +456,7 @@ func TestApplyRetentionConfig(t *testing.T) {
 		{
 			name:     "time retention in months never undershoots a calendar month",
 			repoName: "repo1",
-			schedules: []corev1alpha1.InstanceBackupSchedule{
+			schedules: []oecorev1.InstanceBackupSchedule{
 				{Name: "nightly", Enabled: true, Cron: "0 2 * * *", Retention: window("2m")},
 			},
 			wantKeys: map[string]string{
@@ -467,7 +467,7 @@ func TestApplyRetentionConfig(t *testing.T) {
 		{
 			name:     "time retention on a differential schedule is rejected",
 			repoName: "repo1",
-			schedules: []corev1alpha1.InstanceBackupSchedule{
+			schedules: []oecorev1.InstanceBackupSchedule{
 				{Name: "nightly-diff", Enabled: true, Cron: "0 3 * * *", Retention: window("7d"), Parameters: raw(`{"type":"diff"}`)},
 			},
 			wantErr: `schedule "nightly-diff": pgBackRest only supports count retention for differential backups`,
@@ -497,7 +497,7 @@ func TestApplyRetentionConfig(t *testing.T) {
 func TestBuildPGBackRestSchedules(t *testing.T) {
 	t.Parallel()
 
-	got, err := buildPGBackRestSchedules([]corev1alpha1.InstanceBackupSchedule{
+	got, err := buildPGBackRestSchedules([]oecorev1.InstanceBackupSchedule{
 		{Name: "nightly", Enabled: true, Cron: "0 1 * * *"}, // no Parameters -> type defaults to full
 		{Name: "weekday-diff", Enabled: true, Cron: "0 1 * * 1", Parameters: raw(`{"type":"diff"}`)},
 		{Name: "weekday-incr", Enabled: true, Cron: "0 1 * * 2", Parameters: raw(`{"type":"incr"}`)},
@@ -519,7 +519,7 @@ func TestBuildPGBackRestSchedules(t *testing.T) {
 func TestBuildPGBackRestSchedules_InvalidParametersError(t *testing.T) {
 	t.Parallel()
 
-	_, err := buildPGBackRestSchedules([]corev1alpha1.InstanceBackupSchedule{
+	_, err := buildPGBackRestSchedules([]oecorev1.InstanceBackupSchedule{
 		{Name: "backup-g9y", Enabled: true, Cron: "0 1 * * *", Parameters: raw(`{"type":"weekly"}`)},
 	})
 
@@ -530,7 +530,7 @@ func TestBuildPGBackRestSchedules_InvalidParametersError(t *testing.T) {
 func TestReconcileRepoSlotMap_NewStorages(t *testing.T) {
 	t.Parallel()
 
-	storages := []corev1alpha1.InstanceBackupStorage{
+	storages := []oecorev1.InstanceBackupStorage{
 		{StorageRef: apicommon.ObjectRef{Name: "storage-a"}},
 		{StorageRef: apicommon.ObjectRef{Name: "storage-b"}},
 		{StorageRef: apicommon.ObjectRef{Name: "storage-c"}},
@@ -548,7 +548,7 @@ func TestReconcileRepoSlotMap_RemoveMiddleStorageKeepsSlots(t *testing.T) {
 
 	// Simulate: originally had [a=0, b=1, c=2], now remove b.
 	existing := repoSlotMap{"storage-a": 0, "storage-b": 1, "storage-c": 2}
-	storages := []corev1alpha1.InstanceBackupStorage{
+	storages := []oecorev1.InstanceBackupStorage{
 		{StorageRef: apicommon.ObjectRef{Name: "storage-a"}},
 		{StorageRef: apicommon.ObjectRef{Name: "storage-c"}},
 	}
@@ -567,7 +567,7 @@ func TestReconcileRepoSlotMap_AddStorageUsesFreedSlot(t *testing.T) {
 
 	// After removing b (slot 1), add d — it should get slot 1 (lowest free).
 	existing := repoSlotMap{"storage-a": 0, "storage-c": 2}
-	storages := []corev1alpha1.InstanceBackupStorage{
+	storages := []oecorev1.InstanceBackupStorage{
 		{StorageRef: apicommon.ObjectRef{Name: "storage-a"}},
 		{StorageRef: apicommon.ObjectRef{Name: "storage-c"}},
 		{StorageRef: apicommon.ObjectRef{Name: "storage-d"}},
@@ -583,7 +583,7 @@ func TestReconcileRepoSlotMap_AddStorageUsesFreedSlot(t *testing.T) {
 func TestReconcileRepoSlotMap_MaxSlotsRespected(t *testing.T) {
 	t.Parallel()
 
-	storages := []corev1alpha1.InstanceBackupStorage{
+	storages := []oecorev1.InstanceBackupStorage{
 		{StorageRef: apicommon.ObjectRef{Name: "s1"}},
 		{StorageRef: apicommon.ObjectRef{Name: "s2"}},
 		{StorageRef: apicommon.ObjectRef{Name: "s3"}},
@@ -626,7 +626,7 @@ func TestReconcileRepoSlotMap_FullLifecycle(t *testing.T) {
 	pgCluster := &pgv2.PerconaPGCluster{}
 
 	// Step 1: Initial creation with 3 storages.
-	storagesV1 := []corev1alpha1.InstanceBackupStorage{
+	storagesV1 := []oecorev1.InstanceBackupStorage{
 		{StorageRef: apicommon.ObjectRef{Name: "storage-a"}},
 		{StorageRef: apicommon.ObjectRef{Name: "storage-b"}},
 		{StorageRef: apicommon.ObjectRef{Name: "storage-c"}},
@@ -644,7 +644,7 @@ func TestReconcileRepoSlotMap_FullLifecycle(t *testing.T) {
 	assert.Equal(t, "repo3", pgBackRestRepoName(slotMap["storage-c"]))
 
 	// Step 2: Remove storage-b. Remaining: [storage-a, storage-c].
-	storagesV2 := []corev1alpha1.InstanceBackupStorage{
+	storagesV2 := []oecorev1.InstanceBackupStorage{
 		{StorageRef: apicommon.ObjectRef{Name: "storage-a"}},
 		{StorageRef: apicommon.ObjectRef{Name: "storage-c"}},
 	}
@@ -659,7 +659,7 @@ func TestReconcileRepoSlotMap_FullLifecycle(t *testing.T) {
 	assert.False(t, hasB, "storage-b should be evicted from the slot map")
 
 	// Step 3: Add storage-d as a replacement. It should get the freed slot 1 (repo2).
-	storagesV3 := []corev1alpha1.InstanceBackupStorage{
+	storagesV3 := []oecorev1.InstanceBackupStorage{
 		{StorageRef: apicommon.ObjectRef{Name: "storage-a"}},
 		{StorageRef: apicommon.ObjectRef{Name: "storage-c"}},
 		{StorageRef: apicommon.ObjectRef{Name: "storage-d"}},
@@ -686,7 +686,7 @@ func TestReconcileRepoSlotMap_CannotExceedFourStorages(t *testing.T) {
 	pgCluster := &pgv2.PerconaPGCluster{}
 
 	// Step 1: Fill all 4 slots.
-	storagesV1 := []corev1alpha1.InstanceBackupStorage{
+	storagesV1 := []oecorev1.InstanceBackupStorage{
 		{StorageRef: apicommon.ObjectRef{Name: "us-east"}},
 		{StorageRef: apicommon.ObjectRef{Name: "us-west"}},
 		{StorageRef: apicommon.ObjectRef{Name: "eu-central"}},
@@ -702,7 +702,7 @@ func TestReconcileRepoSlotMap_CannotExceedFourStorages(t *testing.T) {
 	assert.Equal(t, "repo4", pgBackRestRepoName(slotMap["ap-south"]))
 
 	// Step 2: Try to add a 5th storage without removing any — it won't get a slot.
-	storagesV2 := []corev1alpha1.InstanceBackupStorage{
+	storagesV2 := []oecorev1.InstanceBackupStorage{
 		{StorageRef: apicommon.ObjectRef{Name: "us-east"}},
 		{StorageRef: apicommon.ObjectRef{Name: "us-west"}},
 		{StorageRef: apicommon.ObjectRef{Name: "eu-central"}},
@@ -722,7 +722,7 @@ func TestReconcileRepoSlotMap_CannotExceedFourStorages(t *testing.T) {
 	assert.False(t, has5th, "5th storage must not get a slot — pgBackRest only supports repo1..repo4")
 
 	// Step 3: Remove one storage to free a slot, then the 5th can be added.
-	storagesV3 := []corev1alpha1.InstanceBackupStorage{
+	storagesV3 := []oecorev1.InstanceBackupStorage{
 		{StorageRef: apicommon.ObjectRef{Name: "us-east"}},
 		// us-west removed — frees repo2
 		{StorageRef: apicommon.ObjectRef{Name: "eu-central"}},
@@ -746,20 +746,20 @@ func TestPruneUnreferencedStorages_RemovesOrphanedStorage(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "default"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
+				Storages: []oecorev1.InstanceBackupStorage{
 					{
 						StorageRef: apicommon.ObjectRef{Name: "active-storage"},
-						Schedules: []corev1alpha1.InstanceBackupSchedule{
+						Schedules: []oecorev1.InstanceBackupSchedule{
 							{Name: "nightly", Enabled: true, Cron: "0 2 * * *"},
 						},
 					},
@@ -777,11 +777,11 @@ func TestPruneUnreferencedStorages_RemovesOrphanedStorage(t *testing.T) {
 	}
 
 	// A backup referencing "referenced-storage".
-	backup := &backupv1alpha1.Backup{
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: "default"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:        backupv1alpha1.BackupOriginTypeInstance,
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:        backupv1.BackupOriginTypeInstance,
 				InstanceRef: &apicommon.ObjectRef{Name: "my-pg"},
 			},
 			ClassRef:   apicommon.ObjectRef{Name: "pg"},
@@ -792,8 +792,8 @@ func TestPruneUnreferencedStorages_RemovesOrphanedStorage(t *testing.T) {
 	k8sClient := fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(instance, backup).
-		WithIndex(&backupv1alpha1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
-			return []string{obj.(*backupv1alpha1.Backup).Spec.Origin.InstanceRef.Name}
+		WithIndex(&backupv1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
+			return []string{obj.(*backupv1.Backup).Spec.Origin.InstanceRef.Name}
 		}).
 		Build()
 
@@ -820,20 +820,20 @@ func TestPruneUnreferencedStorages_NoPruneWhenAllReferenced(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "default"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
+				Storages: []oecorev1.InstanceBackupStorage{
 					{
 						StorageRef: apicommon.ObjectRef{Name: "storage-with-schedule"},
-						Schedules: []corev1alpha1.InstanceBackupSchedule{
+						Schedules: []oecorev1.InstanceBackupSchedule{
 							{Name: "daily", Enabled: true, Cron: "0 0 * * *"},
 						},
 					},
@@ -845,11 +845,11 @@ func TestPruneUnreferencedStorages_NoPruneWhenAllReferenced(t *testing.T) {
 		},
 	}
 
-	backup := &backupv1alpha1.Backup{
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: "default"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:        backupv1alpha1.BackupOriginTypeInstance,
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:        backupv1.BackupOriginTypeInstance,
 				InstanceRef: &apicommon.ObjectRef{Name: "my-pg"},
 			},
 			ClassRef:   apicommon.ObjectRef{Name: "pg"},
@@ -860,8 +860,8 @@ func TestPruneUnreferencedStorages_NoPruneWhenAllReferenced(t *testing.T) {
 	k8sClient := fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(instance, backup).
-		WithIndex(&backupv1alpha1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
-			return []string{obj.(*backupv1alpha1.Backup).Spec.Origin.InstanceRef.Name}
+		WithIndex(&backupv1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
+			return []string{obj.(*backupv1.Backup).Spec.Origin.InstanceRef.Name}
 		}).
 		Build()
 
@@ -877,8 +877,8 @@ func TestPruneUnreferencedStorages_PITR(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 
 	for _, tt := range []struct {
 		name         string
@@ -893,20 +893,20 @@ func TestPruneUnreferencedStorages_PITR(t *testing.T) {
 			t.Parallel()
 
 			in := backupInstance("aws")
-			in.Spec.Backup.Storages[0].PITR = &corev1alpha1.InstanceBackupStoragePITR{Enabled: tt.enabled}
+			in.Spec.Backup.Storages[0].PITR = &oecorev1.InstanceBackupStoragePITR{Enabled: tt.enabled}
 			original := in.Spec.Backup.DeepCopy()
 			k8s := fake.NewClientBuilder().WithScheme(scheme).WithObjects(in).
-				WithIndex(&backupv1alpha1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
-					return []string{obj.(*backupv1alpha1.Backup).Spec.Origin.InstanceRef.Name}
+				WithIndex(&backupv1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
+					return []string{obj.(*backupv1.Backup).Spec.Origin.InstanceRef.Name}
 				}).Build()
 			c := controller.NewContext(t.Context(), k8s, in, common.ProviderName)
 
 			if tt.deleteBackup {
-				backup := &backupv1alpha1.Backup{
+				backup := &backupv1.Backup{
 					ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: in.Namespace},
-					Spec: backupv1alpha1.BackupSpec{
-						Origin: backupv1alpha1.BackupOrigin{
-							Type:        backupv1alpha1.BackupOriginTypeInstance,
+					Spec: backupv1.BackupSpec{
+						Origin: backupv1.BackupOrigin{
+							Type:        backupv1.BackupOriginTypeInstance,
 							InstanceRef: &apicommon.ObjectRef{Name: in.Name},
 						},
 						ClassRef:   in.Spec.Backup.ClassRef,
@@ -944,27 +944,27 @@ func TestPruneUnreferencedStorages_KeepsPointInTimeDataSourceStorage(t *testing.
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg-clone", Namespace: "default"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
-			DataSource: &backupv1alpha1.DataSource{
-				Type: backupv1alpha1.DataSourceTypePointInTime,
-				PointInTime: &backupv1alpha1.DataSourcePointInTime{
-					Source: backupv1alpha1.StreamSource{
+			DataSource: &backupv1.DataSource{
+				Type: backupv1.DataSourceTypePointInTime,
+				PointInTime: &backupv1.DataSourcePointInTime{
+					Source: backupv1.StreamSource{
 						InstanceRef: &apicommon.ObjectRef{Name: "pg-src"},
 						StorageRef:  apicommon.ObjectRef{Name: "shared-storage"},
 					},
-					RecoveryTarget: backupv1alpha1.RecoveryTargetLatest,
+					RecoveryTarget: backupv1.RecoveryTargetLatest,
 				},
 			},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
+				Storages: []oecorev1.InstanceBackupStorage{
 					{
 						// No schedules, no Backup CR yet — only protected by
 						// being the storage spec.dataSource reads from.
@@ -978,8 +978,8 @@ func TestPruneUnreferencedStorages_KeepsPointInTimeDataSourceStorage(t *testing.
 	k8sClient := fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(instance).
-		WithIndex(&backupv1alpha1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
-			return []string{obj.(*backupv1alpha1.Backup).Spec.Origin.InstanceRef.Name}
+		WithIndex(&backupv1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
+			return []string{obj.(*backupv1.Backup).Spec.Origin.InstanceRef.Name}
 		}).
 		Build()
 
@@ -1001,21 +1001,21 @@ func TestPruneUnreferencedStorages_KeepsBackupDataSourceStorage(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg-clone", Namespace: "default"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
-			DataSource: &backupv1alpha1.DataSource{
-				Type:   backupv1alpha1.DataSourceTypeBackup,
-				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "src-backup"}},
+			DataSource: &backupv1.DataSource{
+				Type:   backupv1.DataSourceTypeBackup,
+				Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "src-backup"}},
 			},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
+				Storages: []oecorev1.InstanceBackupStorage{
 					{StorageRef: apicommon.ObjectRef{Name: "shared-storage"}},
 				},
 			},
@@ -1024,11 +1024,11 @@ func TestPruneUnreferencedStorages_KeepsBackupDataSourceStorage(t *testing.T) {
 
 	// The source Backup, belonging to a different Instance, pinned to the
 	// same storage the clone registers.
-	srcBackup := &backupv1alpha1.Backup{
+	srcBackup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "src-backup", Namespace: "default"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:        backupv1alpha1.BackupOriginTypeInstance,
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:        backupv1.BackupOriginTypeInstance,
 				InstanceRef: &apicommon.ObjectRef{Name: "pg-src"},
 			},
 			ClassRef:   apicommon.ObjectRef{Name: "pg"},
@@ -1039,8 +1039,8 @@ func TestPruneUnreferencedStorages_KeepsBackupDataSourceStorage(t *testing.T) {
 	k8sClient := fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(instance, srcBackup).
-		WithIndex(&backupv1alpha1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
-			return []string{obj.(*backupv1alpha1.Backup).Spec.Origin.InstanceRef.Name}
+		WithIndex(&backupv1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
+			return []string{obj.(*backupv1.Backup).Spec.Origin.InstanceRef.Name}
 		}).
 		Build()
 
@@ -1061,21 +1061,21 @@ func TestPruneUnreferencedStorages_WaitsWhenBackupDataSourceNotFoundYet(t *testi
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg-clone", Namespace: "default"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
-			DataSource: &backupv1alpha1.DataSource{
-				Type:   backupv1alpha1.DataSourceTypeBackup,
-				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "missing-backup"}},
+			DataSource: &backupv1.DataSource{
+				Type:   backupv1.DataSourceTypeBackup,
+				Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "missing-backup"}},
 			},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
+				Storages: []oecorev1.InstanceBackupStorage{
 					{StorageRef: apicommon.ObjectRef{Name: "shared-storage"}},
 				},
 			},
@@ -1085,8 +1085,8 @@ func TestPruneUnreferencedStorages_WaitsWhenBackupDataSourceNotFoundYet(t *testi
 	k8sClient := fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(instance).
-		WithIndex(&backupv1alpha1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
-			return []string{obj.(*backupv1alpha1.Backup).Spec.Origin.InstanceRef.Name}
+		WithIndex(&backupv1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
+			return []string{obj.(*backupv1.Backup).Spec.Origin.InstanceRef.Name}
 		}).
 		Build()
 
@@ -1105,17 +1105,17 @@ func TestAutoRegisterStorage_RegistersNewStorage(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "default"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
+				Storages: []oecorev1.InstanceBackupStorage{
 					{
 						StorageRef: apicommon.ObjectRef{Name: "existing-storage"},
 					},
@@ -1125,9 +1125,9 @@ func TestAutoRegisterStorage_RegistersNewStorage(t *testing.T) {
 	}
 
 	// A BackupStorage resource exists for the new storage name.
-	backupStorage := &backupv1alpha1.BackupStorage{
+	backupStorage := &backupv1.BackupStorage{
 		ObjectMeta: metav1.ObjectMeta{Name: "new-storage", Namespace: "default"},
-		Spec: backupv1alpha1.BackupStorageSpec{
+		Spec: backupv1.BackupStorageSpec{
 			BackupStorageClassRef: apicommon.ObjectRef{Name: "s3"},
 		},
 	}
@@ -1157,17 +1157,17 @@ func TestAutoRegisterStorage_SkipsWhenBackupStorageNotFound(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "default"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
+				Storages: []oecorev1.InstanceBackupStorage{
 					{
 						StorageRef: apicommon.ObjectRef{Name: "existing-storage"},
 					},
@@ -1196,17 +1196,17 @@ func TestAutoRegisterStorage_RespectsMaxRepos(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "default"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "percona-postgresql"},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pg"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
+				Storages: []oecorev1.InstanceBackupStorage{
 					{StorageRef: apicommon.ObjectRef{Name: "s1"}},
 					{StorageRef: apicommon.ObjectRef{Name: "s2"}},
 					{StorageRef: apicommon.ObjectRef{Name: "s3"}},
@@ -1216,9 +1216,9 @@ func TestAutoRegisterStorage_RespectsMaxRepos(t *testing.T) {
 		},
 	}
 
-	backupStorage := &backupv1alpha1.BackupStorage{
+	backupStorage := &backupv1.BackupStorage{
 		ObjectMeta: metav1.ObjectMeta{Name: "s5", Namespace: "default"},
-		Spec:       backupv1alpha1.BackupStorageSpec{BackupStorageClassRef: apicommon.ObjectRef{Name: "s3"}},
+		Spec:       backupv1.BackupStorageSpec{BackupStorageClassRef: apicommon.ObjectRef{Name: "s3"}},
 	}
 
 	k8sClient := fake.NewClientBuilder().
@@ -1248,11 +1248,11 @@ const (
 // prefix team-a of the bucket backups, and its credentials Secret.
 func s3Storage(name, parameters string, tls *apicommon.TLSConfig) []client.Object {
 	return []client.Object{
-		&backupv1alpha1.BackupStorage{
+		&backupv1.BackupStorage{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: repoTestNamespace, Generation: 1},
-			Spec: backupv1alpha1.BackupStorageSpec{
+			Spec: backupv1.BackupStorageSpec{
 				BackupStorageClassRef: apicommon.ObjectRef{Name: s3.ClassName},
-				Location:              backupv1alpha1.BackupStorageLocation{ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: "backups", Prefix: "team-a"}},
+				Location:              backupv1.BackupStorageLocation{ObjectStore: &backupv1.ObjectStoreLocation{Bucket: "backups", Prefix: "team-a"}},
 				Parameters:            &runtime.RawExtension{Raw: []byte(parameters)},
 				Authentication: apicommon.Authentication{
 					Mode:                 s3.AuthModeAccessKey,
@@ -1260,15 +1260,15 @@ func s3Storage(name, parameters string, tls *apicommon.TLSConfig) []client.Objec
 				},
 				TLS: tls,
 			},
-			Status: backupv1alpha1.BackupStorageStatus{
+			Status: backupv1.BackupStorageStatus{
 				Conditions: []metav1.Condition{{
-					Type: backupv1alpha1.BackupStorageConditionAccepted, Status: metav1.ConditionTrue,
-					Reason: backupv1alpha1.ReasonAccepted, ObservedGeneration: 1, LastTransitionTime: metav1.Now(),
+					Type: backupv1.BackupStorageConditionAccepted, Status: metav1.ConditionTrue,
+					Reason: backupv1.ReasonAccepted, ObservedGeneration: 1, LastTransitionTime: metav1.Now(),
 				}},
-				BackupClasses: []backupv1alpha1.BackupClassVerdict{{
+				BackupClasses: []backupv1.BackupClassVerdict{{
 					Name:          "pg",
-					Compatibility: backupv1alpha1.CompatibilityCompatible,
-					Observed: backupv1alpha1.BackupClassVerdictInputs{
+					Compatibility: apicommon.CompatibilityCompatible,
+					Observed: backupv1.BackupClassVerdictInputs{
 						StorageGeneration:      1,
 						ClassUID:               repoTestClassUID,
 						ClassGeneration:        1,
@@ -1290,49 +1290,49 @@ func s3Storage(name, parameters string, tls *apicommon.TLSConfig) []client.Objec
 
 // backupInstance returns the Instance pg with backups enabled on one entry per
 // storage name.
-func backupInstance(storages ...string) *corev1alpha1.Instance {
-	in := &corev1alpha1.Instance{
+func backupInstance(storages ...string) *oecorev1.Instance {
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg", Namespace: repoTestNamespace, UID: "pg-uid"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: common.ProviderName},
-			Backup:      &corev1alpha1.InstanceBackupSpec{Enabled: true, ClassRef: apicommon.ObjectRef{Name: "pg"}},
+			Backup:      &oecorev1.InstanceBackupSpec{Enabled: true, ClassRef: apicommon.ObjectRef{Name: "pg"}},
 		},
 	}
 	for _, s := range storages {
-		in.Spec.Backup.Storages = append(in.Spec.Backup.Storages, corev1alpha1.InstanceBackupStorage{StorageRef: apicommon.ObjectRef{Name: s}})
+		in.Spec.Backup.Storages = append(in.Spec.Backup.Storages, oecorev1.InstanceBackupStorage{StorageRef: apicommon.ObjectRef{Name: s}})
 	}
 	return in
 }
 
 // newRepoTestContext returns a Context for in whose client holds objs, the pg
 // BackupClass, the s3 BackupStorageClass and the Provider.
-func newRepoTestContext(t *testing.T, in *corev1alpha1.Instance, objs ...client.Object) *controller.Context {
+func newRepoTestContext(t *testing.T, in *oecorev1.Instance, objs ...client.Object) *controller.Context {
 	t.Helper()
 	s := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(s))
-	require.NoError(t, corev1alpha1.AddToScheme(s))
-	require.NoError(t, backupv1alpha1.AddToScheme(s))
+	require.NoError(t, oecorev1.AddToScheme(s))
+	require.NoError(t, backupv1.AddToScheme(s))
 	require.NoError(t, pgv2.AddToScheme(s))
 	require.NoError(t, appsv1.AddToScheme(s))
-	class := &backupv1alpha1.BackupClass{
+	class := &backupv1.BackupClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "pg", UID: repoTestClassUID, Generation: 1},
-		Spec: backupv1alpha1.BackupClassSpec{
-			ExecutionMode: backupv1alpha1.BackupExecutionModeProviderManaged,
-			BackupStorageClasses: []backupv1alpha1.BackupStorageClassSupport{
+		Spec: backupv1.BackupClassSpec{
+			ExecutionMode: backupv1.BackupExecutionModeProviderManaged,
+			BackupStorageClasses: []backupv1.BackupStorageClassSupport{
 				{Name: s3.ClassName, AuthModes: []string{s3.AuthModeAccessKey}},
 			},
 		},
 	}
-	provider := &corev1alpha1.Provider{
+	provider := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: common.ProviderName},
-		Spec: corev1alpha1.ProviderSpec{ComponentTypes: map[string]corev1alpha1.ComponentType{
+		Spec: oecorev1.ProviderSpec{ComponentTypes: map[string]oecorev1.ComponentType{
 			componentTypePGBackRest: {
 				DefaultVersion: "2.56.0",
-				Versions:       []corev1alpha1.ComponentVersion{{Version: "2.56.0", Image: "percona/pgbackrest:2.56.0"}},
+				Versions:       []oecorev1.ComponentVersion{{Version: "2.56.0", Image: "percona/pgbackrest:2.56.0"}},
 			},
 		}},
 	}
-	storageClass := &backupv1alpha1.BackupStorageClass{
+	storageClass := &backupv1.BackupStorageClass{
 		ObjectMeta: metav1.ObjectMeta{Name: s3.ClassName, UID: repoTestStorageClassUID, Generation: 1},
 	}
 	k8s := fake.NewClientBuilder().WithScheme(s).WithObjects(append(objs, class, storageClass, provider)...).Build()
@@ -1611,7 +1611,15 @@ func TestApplyBackupSettings_RepoPathMigration(t *testing.T) {
 				{Name: "repo2", StanzaCreated: true},
 			},
 		}
-		repo2Secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "pg-pgbackrest-repo2-creds", Namespace: repoTestNamespace}}
+		// The first reconcile applied repo2's credentials Secret, so the
+		// Instance controls it: Apply refuses to write into an object the
+		// Instance does not control.
+		repo2Secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+			Name: "pg-pgbackrest-repo2-creds", Namespace: repoTestNamespace,
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: oecorev1.GroupVersion.String(), Kind: "Instance", Name: "pg", UID: "pg-uid", Controller: new(true),
+			}},
+		}}
 		c2 := newRepoTestContext(t, backupInstance("aws"),
 			append(s3Storage("aws", awsParameters, nil), live2, repo2Secret, succeededBackup("pg-repo2-full-abcde", "pg", "repo2"))...)
 		cluster2 := &pgv2.PerconaPGCluster{}
@@ -1638,9 +1646,9 @@ func TestBuildPGBackRestRepos(t *testing.T) {
 
 		three := int32(3)
 		in := backupInstance("aws")
-		in.Spec.Backup.Storages[0].Schedules = []corev1alpha1.InstanceBackupSchedule{{
+		in.Spec.Backup.Storages[0].Schedules = []oecorev1.InstanceBackupSchedule{{
 			Name: "full", Enabled: true, Cron: "0 2 * * *",
-			Retention: &corev1alpha1.BackupScheduleRetention{Type: corev1alpha1.BackupScheduleRetentionTypeCount, Count: &three},
+			Retention: &oecorev1.BackupScheduleRetention{Type: oecorev1.BackupScheduleRetentionTypeCount, Count: &three},
 		}}
 		c := newRepoTestContext(t, in, s3Storage("aws", awsParameters, nil)...)
 
@@ -1720,17 +1728,17 @@ func TestBuildPGBackRestRepos(t *testing.T) {
 		{
 			name:       "plain HTTP is rejected",
 			parameters: `{"region":"us-east-1","endpointURL":"http://minio.minio.svc:9000","forcePathStyle":true}`,
-			wantReason: corev1alpha1.ReasonUnsupportedParameter,
+			wantReason: oecorev1.ReasonUnsupportedParameter,
 		},
 		{
 			name:       "GCS is rejected",
 			parameters: `{"region":"auto","endpointURL":"https://storage.googleapis.com","implementation":"gcs"}`,
-			wantReason: corev1alpha1.ReasonImplementationUnsupported,
+			wantReason: oecorev1.ReasonImplementationUnsupported,
 		},
 		{
 			name:       "an unknown parameter is rejected",
 			parameters: `{"region":"us-east-1","endpointURL":"https://s3.amazonaws.com","storageClass":"GLACIER"}`,
-			wantReason: corev1alpha1.ReasonUnsupportedParameter,
+			wantReason: oecorev1.ReasonUnsupportedParameter,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1789,7 +1797,7 @@ func TestBuildPGBackRestRepos(t *testing.T) {
 		assert.Empty(t, got.secretNames)
 		storages, err := c.BackupStorages()
 		require.NoError(t, err)
-		assert.Equal(t, corev1alpha1.ReasonBackupStorageNotFound, storages[0].Reason)
+		assert.Equal(t, oecorev1.ReasonBackupStorageNotFound, storages[0].Reason)
 	})
 }
 
@@ -1904,7 +1912,7 @@ func TestApplyBackupSettings(t *testing.T) {
 
 		t.Run("applies once approved", func(t *testing.T) {
 			approvedIn := backupInstance("aws")
-			approvedIn.Spec.Maintenance = &corev1alpha1.MaintenanceSpec{Approved: "pgBackRest-image-" + newImage}
+			approvedIn.Spec.Maintenance = &oecorev1.MaintenanceSpec{Approved: "pgBackRest-image-" + newImage}
 			approvedC := newRepoTestContext(t, approvedIn, append(s3Storage("aws", awsParameters, nil), live)...)
 			approvedCluster := &pgv2.PerconaPGCluster{}
 
@@ -2319,10 +2327,10 @@ func TestSyncBackup_StorageAwaitsRepoSlot(t *testing.T) {
 
 	live := adoptedLiveCluster(true)
 	live.Annotations[repoPathMigrationAnnotation] = `[{"slot":0,"storage":"aws"}]`
-	backup := &backupv1alpha1.Backup{
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: repoTestNamespace},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin:     backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: &apicommon.ObjectRef{Name: "pg"}},
+		Spec: backupv1.BackupSpec{
+			Origin:     backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeInstance, InstanceRef: &apicommon.ObjectRef{Name: "pg"}},
 			ClassRef:   apicommon.ObjectRef{Name: "pg"},
 			StorageRef: apicommon.ObjectRef{Name: "aws"},
 		},
@@ -2332,6 +2340,6 @@ func TestSyncBackup_StorageAwaitsRepoSlot(t *testing.T) {
 	status, err := (&Provider{}).SyncBackup(c, backup)
 
 	require.NoError(t, err)
-	assert.Equal(t, backupv1alpha1.BackupStatePending, status.State)
+	assert.Equal(t, backupv1.BackupStatePending, status.State)
 	assert.Equal(t, `Waiting for storage "aws" to move to another repo`, status.Message)
 }

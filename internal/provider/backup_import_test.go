@@ -3,8 +3,8 @@ package provider
 import (
 	"testing"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -117,10 +117,10 @@ func TestPgBackRestRepoPathFromInfoKey(t *testing.T) {
 	}
 }
 
-func testImport() *backupv1alpha1.BackupImport {
-	return &backupv1alpha1.BackupImport{
+func testImport() *backupv1.BackupImport {
+	return &backupv1.BackupImport{
 		ObjectMeta: metav1.ObjectMeta{Name: "imp", Namespace: "team-a"},
-		Spec: backupv1alpha1.BackupImportSpec{
+		Spec: backupv1.BackupImportSpec{
 			ClassRef:   apicommon.ObjectRef{Name: "pg"},
 			StorageRef: apicommon.ObjectRef{Name: "my-s3"},
 		},
@@ -135,7 +135,7 @@ func TestParsePgBackRestBackupInfo(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, backups, 2)
 
-	byLabel := map[string]*backupv1alpha1.Backup{}
+	byLabel := map[string]*backupv1.Backup{}
 	for _, b := range backups {
 		byLabel[b.Spec.Origin.External.Path] = b
 	}
@@ -143,14 +143,14 @@ func TestParsePgBackRestBackupInfo(t *testing.T) {
 	full, ok := byLabel["mycluster/cluster-uid/20261001-120000F"]
 	require.True(t, ok)
 	assert.Equal(t, "team-a", full.Namespace)
-	assert.Equal(t, backupv1alpha1.BackupOriginTypeExternal, full.Spec.Origin.Type)
+	assert.Equal(t, backupv1.BackupOriginTypeExternal, full.Spec.Origin.Type)
 	assert.Equal(t, metav1.Unix(1696161600, 0), full.Spec.Origin.External.StartedAt)
 	assert.Equal(t, metav1.Unix(1696161660, 0), full.Spec.Origin.External.CompletedAt)
 	assert.Equal(t, "16", full.Spec.Origin.External.SourceMetadata.EngineVersion)
 	assert.Equal(t, "full", full.Spec.Origin.External.SourceMetadata.BackupType)
 	assert.Equal(t, "pg", full.Spec.ClassRef.Name)
 	assert.Equal(t, "my-s3", full.Spec.StorageRef.Name)
-	assert.Equal(t, backupv1alpha1.BackupDeletionPolicyRetain, full.Spec.DeletionPolicy)
+	assert.Equal(t, backupv1.BackupDeletionPolicyRetain, full.Spec.DeletionPolicy)
 	assert.Equal(t, importBackupName("my-s3", "mycluster/cluster-uid/20261001-120000F"), full.Name)
 
 	diff, ok := byLabel["mycluster/cluster-uid/20261015-090000F_20261015-091500D"]

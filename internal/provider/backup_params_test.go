@@ -25,10 +25,10 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 )
 
@@ -90,20 +90,20 @@ func TestSyncBackupRejectsInvalidParameters(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, pgv2.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-prod", Namespace: "everest"}}
-	backup := &backupv1alpha1.Backup{
+	instance := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-prod", Namespace: "everest"}}
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "b1",
 			Namespace: "everest",
 			Labels:    map[string]string{instanceNameLabelKey: "pg-prod"},
 		},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:        backupv1alpha1.BackupOriginTypeInstance,
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:        backupv1.BackupOriginTypeInstance,
 				InstanceRef: &apicommon.ObjectRef{Name: "pg-prod"},
 			},
 			ClassRef:   apicommon.ObjectRef{Name: "pg"},
@@ -117,7 +117,7 @@ func TestSyncBackupRejectsInvalidParameters(t *testing.T) {
 	status, err := (&Provider{}).SyncBackup(c, backup)
 
 	require.NoError(t, err)
-	assert.Equal(t, backupv1alpha1.BackupStateFailed, status.State)
+	assert.Equal(t, backupv1.BackupStateFailed, status.State)
 	assert.Contains(t, status.Message, `spec.parameters: unsupported backup type "weekly"`)
 }
 
@@ -125,18 +125,18 @@ func TestSyncRestoreRejectsInvalidParameters(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, pgv2.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-prod", Namespace: "everest"}}
-	restore := &backupv1alpha1.Restore{
+	instance := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-prod", Namespace: "everest"}}
+	restore := &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: "everest"},
-		Spec: backupv1alpha1.RestoreSpec{
+		Spec: backupv1.RestoreSpec{
 			InstanceRef: apicommon.ObjectRef{Name: "pg-prod"},
-			DataSource: backupv1alpha1.DataSource{
-				Type:   backupv1alpha1.DataSourceTypeBackup,
-				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "b1"}},
+			DataSource: backupv1.DataSource{
+				Type:   backupv1.DataSourceTypeBackup,
+				Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "b1"}},
 			},
 			Parameters: raw(`{"target":"x"}`),
 		},
@@ -147,7 +147,7 @@ func TestSyncRestoreRejectsInvalidParameters(t *testing.T) {
 	status, err := (&Provider{}).SyncRestore(c, restore)
 
 	require.NoError(t, err)
-	assert.Equal(t, backupv1alpha1.RestoreStateFailed, status.State)
+	assert.Equal(t, backupv1.RestoreStateFailed, status.State)
 	assert.Contains(t, status.Message, `spec.parameters: invalid parameters: json: unknown field "target"`)
 }
 
@@ -155,40 +155,40 @@ func TestSyncRestoreRejectsInvalidParameters(t *testing.T) {
 // source may be usable, and running it would roll back newer data.
 func TestSyncRestoreDoesNotRunFinishedRestore(t *testing.T) {
 	for _, tc := range []struct {
-		state   backupv1alpha1.RestoreState
+		state   backupv1.RestoreState
 		created bool
 	}{
 		{state: "", created: true},
-		{state: backupv1alpha1.RestoreStatePending, created: true},
-		{state: backupv1alpha1.RestoreStateFailed},
-		{state: backupv1alpha1.RestoreStateSucceeded},
+		{state: backupv1.RestoreStatePending, created: true},
+		{state: backupv1.RestoreStateFailed},
+		{state: backupv1.RestoreStateSucceeded},
 	} {
 		t.Run("state "+string(tc.state), func(t *testing.T) {
 			scheme := runtime.NewScheme()
-			require.NoError(t, backupv1alpha1.AddToScheme(scheme))
-			require.NoError(t, corev1alpha1.AddToScheme(scheme))
+			require.NoError(t, backupv1.AddToScheme(scheme))
+			require.NoError(t, oecorev1.AddToScheme(scheme))
 			require.NoError(t, pgv2.AddToScheme(scheme))
 
-			instance := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-prod", Namespace: "everest"}}
+			instance := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-prod", Namespace: "everest"}}
 			opBackup := &pgv2.PerconaPGBackup{
 				ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "everest"},
 				Status:     pgv2.PerconaPGBackupStatus{State: pgv2.BackupSucceeded},
 			}
-			source := &backupv1alpha1.Backup{
+			source := &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "everest"},
-				Spec: backupv1alpha1.BackupSpec{
-					Origin:     backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: &apicommon.ObjectRef{Name: "pg-prod"}},
+				Spec: backupv1.BackupSpec{
+					Origin:     backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeInstance, InstanceRef: &apicommon.ObjectRef{Name: "pg-prod"}},
 					StorageRef: apicommon.ObjectRef{Name: "s3"},
 				},
-				Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateSucceeded},
+				Status: backupv1.BackupStatus{State: backupv1.BackupStateSucceeded},
 			}
-			restore := &backupv1alpha1.Restore{
+			restore := &backupv1.Restore{
 				ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: "everest"},
-				Spec: backupv1alpha1.RestoreSpec{
+				Spec: backupv1.RestoreSpec{
 					InstanceRef: apicommon.ObjectRef{Name: "pg-prod"},
-					DataSource: backupv1alpha1.DataSource{
-						Type:   backupv1alpha1.DataSourceTypeBackup,
-						Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "b1"}},
+					DataSource: backupv1.DataSource{
+						Type:   backupv1.DataSourceTypeBackup,
+						Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "b1"}},
 					},
 				},
 			}

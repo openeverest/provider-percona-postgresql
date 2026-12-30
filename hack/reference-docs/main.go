@@ -14,9 +14,9 @@ import (
 	"sort"
 	"strings"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"sigs.k8s.io/yaml"
 )
@@ -41,7 +41,7 @@ func run(definitionFile, providerFile, backupClassDir, out string) error {
 	if err := readYAML(definitionFile, &definition); err != nil {
 		return err
 	}
-	var provider corev1alpha1.Provider
+	var provider oecorev1.Provider
 	if err := readYAML(providerFile, &provider); err != nil {
 		return err
 	}
@@ -53,9 +53,9 @@ func run(definitionFile, providerFile, backupClassDir, out string) error {
 		return err
 	}
 	sort.Strings(files)
-	var classes []backupv1alpha1.BackupClass
+	var classes []backupv1.BackupClass
 	for _, f := range files {
-		var class backupv1alpha1.BackupClass
+		var class backupv1.BackupClass
 		if err := readYAML(f, &class); err != nil {
 			return err
 		}
@@ -90,7 +90,7 @@ type section struct {
 	schema *common.ParametersSchema
 }
 
-func sections(provider *corev1alpha1.Provider, classes []backupv1alpha1.BackupClass) []section {
+func sections(provider *oecorev1.Provider, classes []backupv1.BackupClass) []section {
 	spec := provider.Spec
 	var out []section
 	out = append(out, section{"Instance parameters", "`spec.parameters` of an Instance", spec.ParametersSchema})
@@ -131,7 +131,7 @@ func sections(provider *corev1alpha1.Provider, classes []backupv1alpha1.BackupCl
 	return slices.DeleteFunc(out, func(s section) bool { return !hasFields(s.schema) })
 }
 
-func render(provider *corev1alpha1.Provider, classes []backupv1alpha1.BackupClass) ([]byte, error) {
+func render(provider *oecorev1.Provider, classes []backupv1.BackupClass) ([]byte, error) {
 	var b bytes.Buffer
 	w := func(format string, args ...any) { fmt.Fprintf(&b, format, args...) }
 	secs := sections(provider, classes)
@@ -170,7 +170,7 @@ func render(provider *corev1alpha1.Provider, classes []backupv1alpha1.BackupClas
 	return append(bytes.TrimRight(b.Bytes(), "\n"), '\n'), nil
 }
 
-func renderVersions(w func(string, ...any), spec corev1alpha1.ProviderSpec) {
+func renderVersions(w func(string, ...any), spec oecorev1.ProviderSpec) {
 	w("## Versions\n\n")
 	w("`spec.version` of an Instance selects one of these releases (default `%s`).\n\n", spec.DefaultVersion)
 	components := map[string]bool{}
@@ -200,7 +200,7 @@ func renderVersions(w func(string, ...any), spec corev1alpha1.ProviderSpec) {
 }
 
 // componentVersion shows a component's version with the image it runs.
-func componentVersion(spec corev1alpha1.ProviderSpec, component, version string) string {
+func componentVersion(spec oecorev1.ProviderSpec, component, version string) string {
 	if version == "" {
 		return ""
 	}
@@ -214,7 +214,7 @@ func componentVersion(spec corev1alpha1.ProviderSpec, component, version string)
 	return version
 }
 
-func renderTopologies(w func(string, ...any), spec corev1alpha1.ProviderSpec) {
+func renderTopologies(w func(string, ...any), spec oecorev1.ProviderSpec) {
 	w("## Topologies\n\n")
 	w("`spec.topology.type` of an Instance, and the components it has under `spec.components`.\n\n")
 	w("| Topology | Component | Type | Optional |\n|---|---|---|---|\n")

@@ -2,7 +2,7 @@
 #
 # spec.components.engine.parameters.configuration accepts a YAML
 # document of PostgreSQL GUC parameter key/value pairs.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: my-database-custom-config

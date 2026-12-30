@@ -23,8 +23,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-postgresql/definition/backupclasses/pg"
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
@@ -155,7 +155,7 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 //     retention; pgBackRest only supports count retention for differential
 //     backups (checked again at Sync time in applyRetentionConfig, but
 //     surfacing it here fails fast).
-func validateBackupSchedules(instance *corev1alpha1.Instance) field.ErrorList {
+func validateBackupSchedules(instance *oecorev1.Instance) field.ErrorList {
 	backup := instance.Spec.Backup
 	if backup == nil {
 		return nil
@@ -192,9 +192,9 @@ func validateBackupSchedules(instance *corev1alpha1.Instance) field.ErrorList {
 			}
 
 			if backupType == pg.PgBackupTypeDiff && schedule.Retention != nil &&
-				schedule.Retention.Type != corev1alpha1.BackupScheduleRetentionTypeCount {
+				schedule.Retention.Type != oecorev1.BackupScheduleRetentionTypeCount {
 				errs = append(errs, field.NotSupported(path.Child("retention", "type"), schedule.Retention.Type,
-					[]corev1alpha1.BackupScheduleRetentionType{corev1alpha1.BackupScheduleRetentionTypeCount},
+					[]oecorev1.BackupScheduleRetentionType{oecorev1.BackupScheduleRetentionTypeCount},
 				))
 			}
 		}
@@ -218,7 +218,7 @@ func validateBackupSchedules(instance *corev1alpha1.Instance) field.ErrorList {
 // core's reconcile ratchet (openeverest/openeverest#4099), which reports a
 // non-blocking SpecOutdated notice for a stored Instance that fails a newer
 // rule.
-func validateEngineStorageSize(path *field.Path, in controller.ValidationInput, engine corev1alpha1.ComponentSpec) (field.ErrorList, []string) {
+func validateEngineStorageSize(path *field.Path, in controller.ValidationInput, engine oecorev1.ComponentSpec) (field.ErrorList, []string) {
 	if hasEngineStorageSize(engine) {
 		return nil, nil
 	}
@@ -264,10 +264,10 @@ func validateResources(path *field.Path, res *corev1.ResourceRequirements, requi
 // image, from its version or the version bundle's, or from the catalog's
 // default for componentType.
 func validateImage(
-	spec *corev1alpha1.ProviderSpec,
+	spec *oecorev1.ProviderSpec,
 	path *field.Path,
 	name string,
-	component corev1alpha1.ComponentSpec,
+	component oecorev1.ComponentSpec,
 	bundle map[string]string,
 	componentType string,
 ) field.ErrorList {

@@ -1,7 +1,7 @@
 # Example: Full backup (explicit).
 # A full backup is a complete self-contained copy of the database.
 # This is the default when no parameters are specified.
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: Backup
 metadata:
   name: my-full-backup

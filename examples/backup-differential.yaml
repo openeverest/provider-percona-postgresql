@@ -1,7 +1,7 @@
 # Example: Differential backup.
 # A differential backup stores only pages changed since the last full backup.
 # It requires a prior full backup to exist in the same repo.
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: Backup
 metadata:
   name: my-diff-backup

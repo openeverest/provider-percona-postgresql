@@ -1,6 +1,6 @@
 # Once a component serves, the provider publishes where its exporter listens;
 # the runtime stamps the identity labels and the kind from the component type.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pg-bindings

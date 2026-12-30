@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
@@ -32,7 +32,7 @@ const (
 // newMetricsTestContext returns a Context for in whose client holds objs and
 // the Provider, which pins the exporter images and declares the pmm
 // integration.
-func newMetricsTestContext(t *testing.T, in *corev1alpha1.Instance, objs ...client.Object) *controller.Context {
+func newMetricsTestContext(t *testing.T, in *oecorev1.Instance, objs ...client.Object) *controller.Context {
 	t.Helper()
 	k8s := fake.NewClientBuilder().WithScheme(metricsTestScheme(t)).WithObjects(append(objs, metricsTestProvider())...).Build()
 	return controller.NewContext(t.Context(), k8s, in, common.ProviderName)
@@ -43,34 +43,34 @@ func metricsTestScheme(t *testing.T) *runtime.Scheme {
 	s := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(s))
 	require.NoError(t, batchv1.AddToScheme(s))
-	require.NoError(t, corev1alpha1.AddToScheme(s))
-	require.NoError(t, monitoringv1alpha1.AddToScheme(s))
+	require.NoError(t, oecorev1.AddToScheme(s))
+	require.NoError(t, monitoringv1.AddToScheme(s))
 	require.NoError(t, pgv2.AddToScheme(s))
 	return s
 }
 
-func metricsTestProvider() *corev1alpha1.Provider {
-	image := func(version, image string) corev1alpha1.ComponentType {
-		return corev1alpha1.ComponentType{
+func metricsTestProvider() *oecorev1.Provider {
+	image := func(version, image string) oecorev1.ComponentType {
+		return oecorev1.ComponentType{
 			DefaultVersion: version,
-			Versions:       []corev1alpha1.ComponentVersion{{Version: version, Image: image}},
+			Versions:       []oecorev1.ComponentVersion{{Version: version, Image: image}},
 		}
 	}
-	return &corev1alpha1.Provider{
+	return &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: common.ProviderName},
-		Spec: corev1alpha1.ProviderSpec{
-			ComponentTypes: map[string]corev1alpha1.ComponentType{
+		Spec: oecorev1.ProviderSpec{
+			ComponentTypes: map[string]oecorev1.ComponentType{
 				postgresExporterComponentType:  image("0.20.1", testPostgresExporterImage),
 				pgbouncerExporterComponentType: image("0.12.1", testPGBouncerExporterImage),
 			},
-			Monitoring: &corev1alpha1.ProviderMonitoring{
-				Integrations: map[string]corev1alpha1.MonitoringIntegration{"pmm": {AgentVersions: ">=3.0.0 <4.0.0"}},
-				ComponentTypes: map[string]corev1alpha1.MonitoringComponentType{
+			Monitoring: &oecorev1.ProviderMonitoring{
+				Integrations: map[string]oecorev1.MonitoringIntegration{"pmm": {AgentVersions: ">=3.0.0 <4.0.0"}},
+				ComponentTypes: map[string]oecorev1.MonitoringComponentType{
 					componentTypePostgreSQL: {
-						Metrics:    corev1alpha1.MetricsSourceExporter,
-						Connection: corev1alpha1.ConnectionSupported,
+						Metrics:    oecorev1.MetricsSourceExporter,
+						Connection: oecorev1.ConnectionSupported,
 					},
-					componentTypePGBouncer: {Metrics: corev1alpha1.MetricsSourceExporter},
+					componentTypePGBouncer: {Metrics: oecorev1.MetricsSourceExporter},
 				},
 			},
 		},
@@ -79,30 +79,30 @@ func metricsTestProvider() *corev1alpha1.Provider {
 
 // metricsClass returns an ExtensionManaged class that requires metrics, like
 // the prometheus and victoriametrics classes.
-func metricsClass(name string) *monitoringv1alpha1.MonitoringClass {
-	return &monitoringv1alpha1.MonitoringClass{
+func metricsClass(name string) *monitoringv1.MonitoringClass {
+	return &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
-			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Metrics: true},
+		Spec: monitoringv1.MonitoringClassSpec{
+			ExtensionManaged: &monitoringv1.ExtensionManagedFulfilment{
+				Requires: monitoringv1.SourceRequirements{Metrics: &monitoringv1.MetricsRequirement{}},
 			},
 		},
 	}
 }
 
-func connectionClass(name string) *monitoringv1alpha1.MonitoringClass {
-	return &monitoringv1alpha1.MonitoringClass{
+func connectionClass(name string) *monitoringv1.MonitoringClass {
+	return &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
-			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Connection: true},
+		Spec: monitoringv1.MonitoringClassSpec{
+			ExtensionManaged: &monitoringv1.ExtensionManagedFulfilment{
+				Requires: monitoringv1.SourceRequirements{Connection: &monitoringv1.ConnectionRequirement{}},
 			},
 		},
 	}
 }
 
-func extensionBinding(entry string) *monitoringv1alpha1.MonitoringBinding {
-	return acceptedBinding(entry, entry, corev1alpha1.MonitoringExecutionModeExtensionManaged)
+func extensionBinding(entry string) *monitoringv1.MonitoringBinding {
+	return acceptedBinding(entry, entry, oecorev1.MonitoringExecutionModeExtensionManaged)
 }
 
 // desiredCluster returns the cluster as Sync has built it before the
@@ -152,7 +152,7 @@ func TestMetricsExportersRequired(t *testing.T) {
 		"a ProviderManaged pmm binding alone does not": {
 			entries: []string{"pmm"},
 			objs: []client.Object{pmmClass(), pmmDestination(), pmmTokenSecret(),
-				acceptedBinding("pmm", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged)},
+				acceptedBinding("pmm", "pmm", oecorev1.MonitoringExecutionModeProviderManaged)},
 		},
 		"no entries means no exporters, even when they run": {
 			objs: []client.Object{liveClusterWithExporters(3, 2)},
@@ -177,7 +177,7 @@ func TestMetricsExportersRequired(t *testing.T) {
 		"dropping the last metrics entry removes them": {
 			entries: []string{"pmm"},
 			objs: []client.Object{pmmClass(), pmmDestination(), pmmTokenSecret(),
-				acceptedBinding("pmm", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged),
+				acceptedBinding("pmm", "pmm", oecorev1.MonitoringExecutionModeProviderManaged),
 				metricsClass("prometheus"), extensionBinding("prometheus"), liveClusterWithExporters(3, 2)},
 		},
 	}
@@ -285,7 +285,7 @@ func TestConfigureMetricsExportersGatesCatalogBumps(t *testing.T) {
 	t.Run("applies once the postgres_exporter bump alone is approved", func(t *testing.T) {
 		t.Parallel()
 		in := monitoredInstance("prometheus")
-		in.Spec.Maintenance = &corev1alpha1.MaintenanceSpec{Approved: "postgres_exporter-image-" + testPostgresExporterImage}
+		in.Spec.Maintenance = &oecorev1.MaintenanceSpec{Approved: "postgres_exporter-image-" + testPostgresExporterImage}
 		c := newMetricsTestContext(t, in, metricsClass("prometheus"), extensionBinding("prometheus"),
 			liveClusterWithExporterImages(oldImage))
 		cluster := desiredCluster()
@@ -346,7 +346,7 @@ func TestConfigureMetricsExportersLeavesTheClusterAloneWhenNotRequired(t *testin
 	t.Parallel()
 
 	c := newMetricsTestContext(t, monitoredInstance("pmm"), pmmClass(), pmmDestination(), pmmTokenSecret(),
-		acceptedBinding("pmm", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged), liveClusterWithExporters(3, 2))
+		acceptedBinding("pmm", "pmm", oecorev1.MonitoringExecutionModeProviderManaged), liveClusterWithExporters(3, 2))
 	cluster := desiredCluster()
 
 	require.NoError(t, configureMetricsExporters(c, cluster))
@@ -371,7 +371,7 @@ func TestMonitoringSources(t *testing.T) {
 	t.Parallel()
 
 	p := New()
-	engine := corev1alpha1.MetricsEndpoint{
+	engine := oecorev1.MetricsEndpoint{
 		Component: "engine",
 		Kind:      "postgresql",
 		PodSelector: map[string]string{
@@ -382,7 +382,7 @@ func TestMonitoringSources(t *testing.T) {
 		Path:   "/metrics",
 		Scheme: "http",
 	}
-	proxy := corev1alpha1.MetricsEndpoint{
+	proxy := oecorev1.MetricsEndpoint{
 		Component: "proxy",
 		Kind:      "pgbouncer",
 		PodSelector: map[string]string{
@@ -396,23 +396,23 @@ func TestMonitoringSources(t *testing.T) {
 
 	tests := map[string]struct {
 		live *pgv2.PerconaPGCluster
-		want []corev1alpha1.MetricsEndpoint
+		want []oecorev1.MetricsEndpoint
 	}{
 		"one endpoint per component once both serve": {
 			live: liveClusterWithExporters(3, 2),
-			want: []corev1alpha1.MetricsEndpoint{engine, proxy},
+			want: []oecorev1.MetricsEndpoint{engine, proxy},
 		},
 		"a rolling restart keeps the endpoints of components with a ready pod": {
 			live: liveClusterWithExporters(2, 1),
-			want: []corev1alpha1.MetricsEndpoint{engine, proxy},
+			want: []oecorev1.MetricsEndpoint{engine, proxy},
 		},
 		"PgBouncer without ready pods, e.g. scaled to 0": {
 			live: liveClusterWithExporters(3, 0),
-			want: []corev1alpha1.MetricsEndpoint{engine},
+			want: []oecorev1.MetricsEndpoint{engine},
 		},
 		"no ready PostgreSQL pod": {
 			live: liveClusterWithExporters(0, 2),
-			want: []corev1alpha1.MetricsEndpoint{proxy},
+			want: []oecorev1.MetricsEndpoint{proxy},
 		},
 		"no exporters": {
 			live: liveClusterWithoutExporters(),

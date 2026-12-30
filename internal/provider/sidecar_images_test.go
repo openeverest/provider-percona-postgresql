@@ -3,7 +3,7 @@ package provider
 import (
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -24,13 +24,13 @@ func TestGatedPGBackRestImage(t *testing.T) {
 		existingImage  string
 		approved       string
 		wantImage      string
-		wantSeverity   corev1alpha1.MaintenanceSeverity // "" when nothing is pending
+		wantSeverity   oecorev1.MaintenanceSeverity // "" when nothing is pending
 	}{
 		{name: "backups disabled, single replica: applies without approval", backupsEnabled: new(false), replicas: 1, existingImage: oldImage, wantImage: newImage},
 		{name: "backups disabled, HA: applies without approval", backupsEnabled: new(false), replicas: 3, existingImage: oldImage, wantImage: newImage},
-		{name: "backups enabled, single replica: held as downtime", backupsEnabled: new(true), replicas: 1, existingImage: oldImage, wantImage: oldImage, wantSeverity: corev1alpha1.MaintenanceDowntime},
-		{name: "backups enabled, HA: held as a rolling restart", backupsEnabled: new(true), replicas: 3, existingImage: oldImage, wantImage: oldImage, wantSeverity: corev1alpha1.MaintenanceRollingRestart},
-		{name: "enabled unset counts as enabled", replicas: 1, existingImage: oldImage, wantImage: oldImage, wantSeverity: corev1alpha1.MaintenanceDowntime},
+		{name: "backups enabled, single replica: held as downtime", backupsEnabled: new(true), replicas: 1, existingImage: oldImage, wantImage: oldImage, wantSeverity: oecorev1.MaintenanceDowntime},
+		{name: "backups enabled, HA: held as a rolling restart", backupsEnabled: new(true), replicas: 3, existingImage: oldImage, wantImage: oldImage, wantSeverity: oecorev1.MaintenanceRollingRestart},
+		{name: "enabled unset counts as enabled", replicas: 1, existingImage: oldImage, wantImage: oldImage, wantSeverity: oecorev1.MaintenanceDowntime},
 		{name: "backups enabled: applies once approved", backupsEnabled: new(true), replicas: 1, existingImage: oldImage, approved: "pgBackRest-image-" + newImage, wantImage: newImage},
 		{name: "new cluster applies immediately", replicas: 1, wantImage: newImage},
 	}
@@ -38,7 +38,7 @@ func TestGatedPGBackRestImage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := sidecarTestContext(t, &corev1alpha1.MaintenanceSpec{Approved: tt.approved})
+			c := sidecarTestContext(t, &oecorev1.MaintenanceSpec{Approved: tt.approved})
 			live := gisLiveCluster(tt.replicas)
 			live.Spec.Backups.Enabled = tt.backupsEnabled
 			live.Spec.Backups.PGBackRest.Image = tt.existingImage

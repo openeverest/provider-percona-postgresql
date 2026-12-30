@@ -11,9 +11,9 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,8 +30,8 @@ func TestSyncMonitoringUserCreatesInstanceOwnedRoleInputs(t *testing.T) {
 	secret := &corev1.Secret{}
 	require.NoError(t, c.Get(secret, monitorSecretName(c.Instance().Name)))
 	assert.Equal(t, corev1.SecretTypeBasicAuth, secret.Type)
-	assert.Equal(t, monitorUsername, string(secret.Data[corev1alpha1.CredentialSecretKeyUsername]))
-	assert.Len(t, secret.Data[corev1alpha1.CredentialSecretKeyPassword], monitorPasswordLength)
+	assert.Equal(t, monitorUsername, string(secret.Data[oecorev1.CredentialSecretKeyUsername]))
+	assert.Len(t, secret.Data[oecorev1.CredentialSecretKeyPassword], monitorPasswordLength)
 	assert.True(t, metav1.IsControlledBy(secret, c.Instance()))
 
 	job := &batchv1.Job{}
@@ -50,7 +50,7 @@ func TestSyncMonitoringUserCreatesInstanceOwnedRoleInputs(t *testing.T) {
 	assert.NotContains(t, sql, "SUPERUSER;", "the role must not be the metrics exporter's old superuser")
 	assert.NotContains(t, sql, "MONITOR_PASSWORD=")
 	assert.Contains(t, envName(container.Env, "MONITOR_PASSWORD").ValueFrom.SecretKeyRef.Key,
-		corev1alpha1.CredentialSecretKeyPassword)
+		oecorev1.CredentialSecretKeyPassword)
 }
 
 func TestSyncMonitoringUserKeepsPasswordAcrossReconciles(t *testing.T) {
@@ -63,8 +63,8 @@ func TestSyncMonitoringUserKeepsPasswordAcrossReconciles(t *testing.T) {
 			OwnerReferences: controlledByInstance(),
 		},
 		Data: map[string][]byte{
-			corev1alpha1.CredentialSecretKeyUsername: []byte(monitorUsername),
-			corev1alpha1.CredentialSecretKeyPassword: password,
+			oecorev1.CredentialSecretKeyUsername: []byte(monitorUsername),
+			oecorev1.CredentialSecretKeyPassword: password,
 		},
 	}
 	c := newMetricsTestContext(t, monitoredInstance("releem"),
@@ -76,7 +76,7 @@ func TestSyncMonitoringUserKeepsPasswordAcrossReconciles(t *testing.T) {
 
 	updated := &corev1.Secret{}
 	require.NoError(t, c.Get(updated, monitorSecretName(c.Name())))
-	assert.Equal(t, password, updated.Data[corev1alpha1.CredentialSecretKeyPassword])
+	assert.Equal(t, password, updated.Data[oecorev1.CredentialSecretKeyPassword])
 }
 
 func TestMonitoringSourcesPublishCompletedMonitoringRole(t *testing.T) {
@@ -87,8 +87,8 @@ func TestMonitoringSourcesPublishCompletedMonitoringRole(t *testing.T) {
 			Namespace: pmmTestNamespace,
 		},
 		Data: map[string][]byte{
-			corev1alpha1.CredentialSecretKeyUsername: []byte(monitorUsername),
-			corev1alpha1.CredentialSecretKeyPassword: password,
+			oecorev1.CredentialSecretKeyUsername: []byte(monitorUsername),
+			oecorev1.CredentialSecretKeyPassword: password,
 		},
 	}
 	live := liveClusterWithoutExporters()
@@ -114,11 +114,11 @@ func TestMonitoringSourcesPublishCompletedMonitoringRole(t *testing.T) {
 	got, err := New().MonitoringSources(c)
 	require.NoError(t, err)
 
-	assert.Equal(t, []corev1alpha1.MonitoringCredential{{
-		Profile:   corev1alpha1.CredentialProfileMonitor,
-		SecretRef: commonv1alpha1.SecretRef{Name: monitorSecretName(pmmTestInstance)},
+	assert.Equal(t, []oecorev1.MonitoringCredential{{
+		Profile:   oecorev1.CredentialProfileMonitor,
+		SecretRef: commonv1.SecretRef{Name: monitorSecretName(pmmTestInstance)},
 	}}, got.Credentials)
-	assert.Equal(t, []corev1alpha1.ConnectionEndpoint{{
+	assert.Equal(t, []oecorev1.ConnectionEndpoint{{
 		Component: "engine",
 		PodSelector: map[string]string{
 			controller.InstanceLabel:  pmmTestInstance,
@@ -126,14 +126,14 @@ func TestMonitoringSourcesPublishCompletedMonitoringRole(t *testing.T) {
 		},
 		Container: containerDatabase,
 		Port:      intstr.FromInt32(defaultPostgresPort),
-		TLS: &corev1alpha1.ConnectionTLS{
-			CA: &commonv1alpha1.CABundleSource{SecretKeyRef: &commonv1alpha1.SecretKeyRef{
+		TLS: &oecorev1.ConnectionTLS{
+			CA: &commonv1.CABundleSource{SecretKeyRef: &commonv1.SecretKeyRef{
 				Name: pmmTestInstance + defaultCertificateSecretSuffix,
 				Key:  caKey,
 			}},
 		},
-		Auth: &corev1alpha1.MetricsEndpointAuth{
-			CredentialProfile: corev1alpha1.CredentialProfileMonitor,
+		Auth: &oecorev1.MetricsEndpointAuth{
+			CredentialProfile: oecorev1.CredentialProfileMonitor,
 		},
 	}}, got.Connections)
 }
@@ -147,8 +147,8 @@ func TestMonitoringSourcesWaitForMonitoringRole(t *testing.T) {
 			Namespace: pmmTestNamespace,
 		},
 		Data: map[string][]byte{
-			corev1alpha1.CredentialSecretKeyUsername: []byte(monitorUsername),
-			corev1alpha1.CredentialSecretKeyPassword: []byte("pending"),
+			oecorev1.CredentialSecretKeyUsername: []byte(monitorUsername),
+			oecorev1.CredentialSecretKeyPassword: []byte("pending"),
 		},
 	}
 	c := newMetricsTestContext(t, monitoredInstance("releem"),

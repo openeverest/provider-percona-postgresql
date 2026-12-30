@@ -6,12 +6,12 @@
 #
 # Fields:
 #   displayName/description: human-readable metadata.
-#   supportsImport: advertise backup import capability to BackupImport validation.
+#   backupImport: Supported advertises backup import capability to BackupImport validation.
 #   backupStorageClasses: the BackupStorageClasses this class can write to,
 #     each with the authentication modes it supports, the parameters it
 #     supports (parametersSchema narrows the storage class's schema) and the
 #     spec.tls settings it honours (tls). Required.
-#   providerManaged.supportsPITR: advertise PITR capability to Restore validation.
+#   providerManaged.pitr: Supported advertises PITR capability to Restore validation.
 #   providerManaged.limits: caps the runtime enforces against Instance.spec.backup.
 #     maxStorages, maxPITREnabledStorages, maxSchedulesPerStorage — unset means unlimited.
 #   providerManaged.pitrParametersSchema.openAPIV3Schema: Go type name (in this
@@ -26,7 +26,7 @@
 
 parametersSchema:
     openAPIV3Schema: PgBackupConfig
-supportsImport: true
+backupImport: Supported
 backupStorageClasses:
     - name: s3
       authModes:
@@ -54,6 +54,6 @@ providerManaged:
       maxStorages: 4
     pitrParametersSchema:
       openAPIV3Schema: PgPITRConfig
-    supportsPITR: true
+    pitr: Supported
 restoreParametersSchema:
     openAPIV3Schema: PgRestoreConfig
