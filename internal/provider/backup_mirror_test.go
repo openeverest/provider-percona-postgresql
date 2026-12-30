@@ -1550,7 +1550,15 @@ func TestApplyBackupSettings_RepoPathMigration(t *testing.T) {
 				{Name: "repo2", StanzaCreated: true},
 			},
 		}
-		repo2Secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "pg-pgbackrest-repo2-creds", Namespace: repoTestNamespace}}
+		// The first reconcile applied repo2's credentials Secret, so the
+		// Instance controls it: Apply refuses to write into an object the
+		// Instance does not control.
+		repo2Secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+			Name: "pg-pgbackrest-repo2-creds", Namespace: repoTestNamespace,
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: corev1alpha1.GroupVersion.String(), Kind: "Instance", Name: "pg", UID: "pg-uid", Controller: new(true),
+			}},
+		}}
 		c2 := newRepoTestContext(t, backupInstance("aws"),
 			append(s3Storage("aws", awsParameters, nil), live2, repo2Secret, succeededBackup("pg-repo2-full-abcde", "pg", "repo2"))...)
 		cluster2 := &pgv2.PerconaPGCluster{}
