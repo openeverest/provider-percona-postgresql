@@ -18,11 +18,13 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
 	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/summary"
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
@@ -31,6 +33,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -137,6 +140,17 @@ func readyCluster(changes ...func(*pgv2.PerconaPGCluster)) *pgv2.PerconaPGCluste
 		change(cluster)
 	}
 	return cluster
+}
+
+// repoAnnotations sets the repo slot map and the repo slot migrations, as
+// JSON, on the cluster. An empty migrations leaves that annotation out.
+func repoAnnotations(slots, migrations string) func(*pgv2.PerconaPGCluster) {
+	return func(cluster *pgv2.PerconaPGCluster) {
+		cluster.Annotations = map[string]string{repoSlotMapAnnotation: slots}
+		if migrations != "" {
+			cluster.Annotations[repoPathMigrationAnnotation] = migrations
+		}
+	}
 }
 
 func clusterState(state pgv2.AppState) func(*pgv2.PerconaPGCluster) {
@@ -396,6 +410,46 @@ func TestStatus(t *testing.T) {
 			name:      "ready and caught up",
 			cluster:   readyCluster(),
 			converged: true,
+			available: controller.Available,
+		},
+		{
+			// After a v1-to-v2 adoption: s3 moved to repo2, and v1's repo1
+			// is still rendered until repo2 has its first backup.
+			name:      "ready but a storage is moving to a new repository",
+			cluster:   readyCluster(repoAnnotations(`{"s3":1}`, `[{"slot":0,"storage":"s3"}]`)),
+			message:   "Moving backups to a new pgBackRest repository: storage s3 from repo1 to repo2. The old repository is retired once the new one has a backup, and the pods then roll once more. The operator takes a backup by itself only to the first repository; for another, take one on demand or wait for a scheduled one",
+			available: controller.Available,
+		},
+		{
+			name:      "ready but a storage waits for a repository to move to",
+			cluster:   readyCluster(repoAnnotations(`{"s3":1,"s4":0}`, `[{"slot":1,"storage":"s3"},{"slot":0,"storage":"s4"}]`)),
+			message:   "Moving backups to new pgBackRest repositories: storage s3 from repo2, once a repository is free; storage s4 from repo1, once a repository is free. Each old repository",
+			available: controller.Available,
+		},
+		{
+			// The Sync that retired repo1 removed the annotation, and the
+			// operator has rolled the pods.
+			name:      "ready once the migration is done",
+			cluster:   readyCluster(repoAnnotations(`{"s3":1}`, "")),
+			converged: true,
+			available: controller.Available,
+		},
+		{
+			// The Sync that retired repo1 removed the annotation, and the
+			// operator has not rolled the pods yet.
+			name: "the migration is done and the operator has not applied it yet",
+			cluster: readyCluster(repoAnnotations(`{"s3":1}`, ""), func(cluster *pgv2.PerconaPGCluster) {
+				cluster.Generation = 4
+			}),
+			message:   "Waiting for the operator to apply the latest configuration",
+			available: controller.Available,
+		},
+		{
+			name: "a storage moving to a new repository while the pods roll",
+			cluster: readyCluster(repoAnnotations(`{"s3":1}`, `[{"slot":0,"storage":"s3"}]`), func(cluster *pgv2.PerconaPGCluster) {
+				cluster.Generation = 4
+			}),
+			message:   "Waiting for the operator to apply the latest configuration",
 			available: controller.Available,
 		},
 		{
@@ -741,6 +795,88 @@ func TestStatus(t *testing.T) {
 			} else {
 				assert.True(t, got.ConnectionDetails.IsEmpty(), "connection details: %+v", got.ConnectionDetails)
 			}
+		})
+	}
+}
+
+// TestStatusRepoSlotMigrationReady covers what the runtime makes of the status
+// reported while a storage moves to a new repository: the Instance is not
+// Ready, says why, and is neither stalled nor needs attention. A migration
+// that cannot go on is still reported by its BackupConfigError.
+func TestStatusRepoSlotMigrationReady(t *testing.T) {
+	t.Parallel()
+
+	moving := repoAnnotations(`{"s3":1}`, `[{"slot":0,"storage":"s3"}]`)
+	blocked := metav1.Condition{
+		Type: oecorev1.ConditionBackupConfigured, Status: metav1.ConditionFalse,
+		Reason: "RepoSlotMigrationBlocked", Message: "all 4 are in use",
+	}
+	tests := []struct {
+		name       string
+		cluster    *pgv2.PerconaPGCluster
+		conditions []metav1.Condition
+
+		ready         bool
+		reason        string
+		message       string
+		needAttention bool
+	}{
+		{
+			name:    "a storage moving to a new repository",
+			cluster: readyCluster(moving),
+			reason:  oecorev1.ReasonApplyingChanges,
+			message: "Moving backups to a new pgBackRest repository: storage s3 from repo1 to repo2",
+		},
+		{
+			name:    "no migration",
+			cluster: readyCluster(),
+			ready:   true,
+			reason:  oecorev1.ReasonReady,
+		},
+		{
+			name:    "the migration is done",
+			cluster: readyCluster(repoAnnotations(`{"s3":1}`, "")),
+			ready:   true,
+			reason:  oecorev1.ReasonReady,
+		},
+		{
+			name:          "a migration no repo slot will become free for",
+			cluster:       readyCluster(moving),
+			conditions:    []metav1.Condition{blocked},
+			reason:        blocked.Reason,
+			message:       blocked.Message,
+			needAttention: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := observeStatus(statusContext(t, statusInstanceSpec(), nil, append(rolledOut(), tt.cluster)...))
+			require.NoError(t, err)
+
+			now := time.Now()
+			result := summary.Compute(summary.Observation{
+				Now:             now,
+				Generation:      1,
+				Phase:           oecorev1.InstancePhaseProvisioned,
+				Conditions:      tt.conditions,
+				GenerationStart: now,
+				HadConverged:    true,
+				Reported:        true,
+				Converged:       got.Converged,
+				Message:         got.Message,
+				Available:       summary.Availability{Status: metav1.ConditionStatus(got.Available)},
+			})
+
+			ready := meta.FindStatusCondition(result.Conditions, oecorev1.ConditionReady)
+			require.NotNil(t, ready)
+			assert.Equal(t, tt.ready, ready.Status == metav1.ConditionTrue)
+			assert.Equal(t, tt.reason, ready.Reason)
+			assert.Contains(t, ready.Message, tt.message)
+			assert.False(t, meta.IsStatusConditionTrue(result.Conditions, oecorev1.ConditionStalled), "stalled")
+			assert.Equal(t, tt.needAttention, meta.IsStatusConditionTrue(result.Conditions, oecorev1.ConditionNeedsAttention), "needs attention")
 		})
 	}
 }

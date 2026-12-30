@@ -494,7 +494,50 @@ func waitingFor(o observation) string {
 	if loadBalancerPending(cluster) {
 		return "Waiting for the PGBouncer load balancer address"
 	}
-	return ""
+	return repoSlotMigrationWait(cluster)
+}
+
+// repoSlotMigrationWait says which storages are moving their backups to
+// another pgBackRest repository, or returns "" when none is.
+//
+// migrateRepoSlotPaths keeps a storage's old repository until the new one
+// has a stanza and a Succeeded backup, which the operator takes by itself
+// only for its first repository. The Sync after that stops rendering
+// the old one, which changes the pod template, so the pods roll once more.
+// Until that Sync has applied the change, the cluster does not run what the
+// Instance asks for, even though everything else reports ready: a tool that
+// waits for the Instance to be Ready, such as the v1-to-v2 migration, would
+// otherwise take the Instance as done just before its pods roll again. That
+// Sync also removes the annotation, and the checks above then wait for the
+// operator to roll the pods.
+//
+// A migration that cannot go on because no repo slot will become free is
+// reported by Sync as a BackupConfigError, whose condition the runtime
+// reports instead of this message.
+func repoSlotMigrationWait(cluster *pgv2.PerconaPGCluster) string {
+	retiring := loadRetiringRepoSlots(cluster)
+	if len(retiring) == 0 {
+		return ""
+	}
+	slots := loadRepoSlotMap(cluster)
+	moves := make([]string, 0, len(retiring))
+	for _, r := range retiring {
+		from := pgBackRestRepoName(r.Slot)
+		if to, ok := slots[r.Storage]; ok && to != r.Slot {
+			moves = append(moves, fmt.Sprintf("storage %s from %s to %s", r.Storage, from, pgBackRestRepoName(to)))
+			continue
+		}
+		moves = append(moves, fmt.Sprintf("storage %s from %s, once a repository is free", r.Storage, from))
+	}
+	// The operator's replica-create backup goes to one repository only.
+	const hint = ". The operator takes a backup by itself only to the first repository; " +
+		"for another, take one on demand or wait for a scheduled one"
+	if len(moves) == 1 {
+		return "Moving backups to a new pgBackRest repository: " + moves[0] +
+			". The old repository is retired once the new one has a backup, and the pods then roll once more" + hint
+	}
+	return "Moving backups to new pgBackRest repositories: " + strings.Join(moves, "; ") +
+		". Each old repository is retired once its new one has a backup, and the pods then roll once more" + hint
 }
 
 // notReadyWait says what a cluster the operator does not report ready is
