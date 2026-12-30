@@ -1378,7 +1378,7 @@ func TestMigrateRepoSlotPaths(t *testing.T) {
 		require.NoError(t, err)
 		slotMap := repoSlotMap{"aws": 0}
 
-		retiring, err := migrateRepoSlotPaths(c, live, slotMap, storages)
+		retiring, _, err := migrateRepoSlotPaths(c, live, slotMap, storages, "")
 
 		require.NoError(t, err)
 		assert.Equal(t, 1, slotMap["aws"], "aws moves to the free slot instead of rewriting repo1's path")
@@ -1399,7 +1399,7 @@ func TestMigrateRepoSlotPaths(t *testing.T) {
 		require.NoError(t, err)
 		slotMap := reconcileRepoSlotMap(loadRepoSlotMap(live), in.Spec.Backup.Storages)
 
-		retiring, err := migrateRepoSlotPaths(c, live, slotMap, storages)
+		retiring, _, err := migrateRepoSlotPaths(c, live, slotMap, storages, "")
 
 		require.NoError(t, err)
 		assert.Empty(t, retiring)
@@ -1416,7 +1416,7 @@ func TestMigrateRepoSlotPaths(t *testing.T) {
 		require.NoError(t, err)
 		slotMap := repoSlotMap{"aws": 0}
 
-		retiring, err := migrateRepoSlotPaths(c, live, slotMap, storages)
+		retiring, _, err := migrateRepoSlotPaths(c, live, slotMap, storages, "")
 
 		require.NoError(t, err)
 		assert.Empty(t, retiring)
@@ -1436,7 +1436,7 @@ func TestMigrateRepoSlotPaths(t *testing.T) {
 		require.NoError(t, err)
 		slotMap := repoSlotMap{"aws": 1}
 
-		retiring, err := migrateRepoSlotPaths(c, live, slotMap, storages)
+		retiring, _, err := migrateRepoSlotPaths(c, live, slotMap, storages, "")
 
 		require.NoError(t, err)
 		require.Len(t, retiring, 1, "repo2 has no stanza yet, so repo1 keeps being held")
@@ -1457,7 +1457,7 @@ func TestMigrateRepoSlotPaths(t *testing.T) {
 		require.NoError(t, err)
 		slotMap := repoSlotMap{"aws": 1}
 
-		retiring, err := migrateRepoSlotPaths(c, live, slotMap, storages)
+		retiring, _, err := migrateRepoSlotPaths(c, live, slotMap, storages, "")
 
 		require.NoError(t, err)
 		assert.Empty(t, retiring, "repo2 has its stanza and first backup, so repo1 is no longer held")
@@ -1475,7 +1475,7 @@ func TestMigrateRepoSlotPaths(t *testing.T) {
 		require.NoError(t, err)
 		slotMap := repoSlotMap{"aws": 0}
 
-		_, err = migrateRepoSlotPaths(c, live, slotMap, storages)
+		_, _, err = migrateRepoSlotPaths(c, live, slotMap, storages, "")
 
 		require.NoError(t, err)
 		assert.Equal(t, 2, slotMap["aws"], "repo2 is v1's too, so the storage moves to repo3")
@@ -1494,7 +1494,7 @@ func TestMigrateRepoSlotPaths(t *testing.T) {
 		require.NoError(t, err)
 		slotMap := repoSlotMap{"aws": 0}
 
-		retiring, err := migrateRepoSlotPaths(c, live, slotMap, storages)
+		retiring, _, err := migrateRepoSlotPaths(c, live, slotMap, storages, "")
 
 		require.NoError(t, err)
 		assert.Equal(t, 0, slotMap["aws"], "repo2..repo4 are dropped first")
@@ -1512,7 +1512,7 @@ func TestMigrateRepoSlotPaths(t *testing.T) {
 		require.NoError(t, err)
 		slotMap := repoSlotMap{"aws": 0, "s2": 1, "s3": 2, "s4": 3}
 
-		_, err = migrateRepoSlotPaths(c, live, slotMap, storages)
+		_, _, err = migrateRepoSlotPaths(c, live, slotMap, storages, "")
 
 		require.Error(t, err)
 		cfgErr := controller.AsBackupConfigError(err)
@@ -1535,7 +1535,8 @@ func TestApplyBackupSettings_RepoPathMigration(t *testing.T) {
 	c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), live, repo1Secret)...)
 	cluster := &pgv2.PerconaPGCluster{}
 
-	require.NoError(t, applyBackupSettings(c, cluster, false))
+	_, err := applyBackupSettings(c, cluster, false)
+	require.NoError(t, err)
 
 	// repo1 (aws's old, already-archiving slot) must be held exactly as the
 	// live cluster has it, not repointed at the new path.
@@ -1571,7 +1572,8 @@ func TestApplyBackupSettings_RepoPathMigration(t *testing.T) {
 			append(s3Storage("aws", awsParameters, nil), live2, repo2Secret, succeededBackup("pg-repo2-full-abcde", "pg", "repo2"))...)
 		cluster2 := &pgv2.PerconaPGCluster{}
 
-		require.NoError(t, applyBackupSettings(c2, cluster2, false))
+		_, err := applyBackupSettings(c2, cluster2, false)
+		require.NoError(t, err)
 
 		require.Len(t, cluster2.Spec.Backups.PGBackRest.Repos, 1)
 		assert.Equal(t, "repo2", cluster2.Spec.Backups.PGBackRest.Repos[0].Name)
@@ -1758,7 +1760,8 @@ func TestApplyBackupSettings(t *testing.T) {
 		c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), stale)...)
 		cluster := &pgv2.PerconaPGCluster{}
 
-		require.NoError(t, applyBackupSettings(c, cluster, false))
+		_, err := applyBackupSettings(c, cluster, false)
+		require.NoError(t, err)
 
 		require.NotNil(t, cluster.Spec.Backups.Enabled)
 		assert.True(t, *cluster.Spec.Backups.Enabled)
@@ -1781,7 +1784,8 @@ func TestApplyBackupSettings(t *testing.T) {
 		c := newRepoTestContext(t, backupInstance("aws"), s3Storage("aws", awsParameters, nil)...)
 		cluster := &pgv2.PerconaPGCluster{}
 
-		require.NoError(t, applyBackupSettings(c, cluster, false))
+		_, err := applyBackupSettings(c, cluster, false)
+		require.NoError(t, err)
 
 		require.NotNil(t, cluster.Spec.Backups.TrackLatestRestorableTime)
 		assert.False(t, *cluster.Spec.Backups.TrackLatestRestorableTime)
@@ -1799,7 +1803,8 @@ func TestApplyBackupSettings(t *testing.T) {
 		c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), stale)...)
 		cluster := &pgv2.PerconaPGCluster{}
 
-		require.NoError(t, applyBackupSettings(c, cluster, true))
+		_, err := applyBackupSettings(c, cluster, true)
+		require.NoError(t, err)
 
 		require.NoError(t, c.Get(&corev1.Secret{}, "pg-pgbackrest-repo1-creds"))
 		require.NoError(t, c.Get(&corev1.Secret{}, "pg-pgbackrest-repo2-creds"))
@@ -1811,7 +1816,8 @@ func TestApplyBackupSettings(t *testing.T) {
 		c := newRepoTestContext(t, backupInstance("fresh"))
 		cluster := &pgv2.PerconaPGCluster{}
 
-		require.NoError(t, applyBackupSettings(c, cluster, false))
+		_, err := applyBackupSettings(c, cluster, false)
+		require.NoError(t, err)
 
 		require.NotNil(t, cluster.Spec.Backups.Enabled)
 		assert.False(t, *cluster.Spec.Backups.Enabled)
@@ -1833,7 +1839,8 @@ func TestApplyBackupSettings(t *testing.T) {
 		cluster := &pgv2.PerconaPGCluster{}
 		cluster.Spec.Backups.PGBackRest.Image = heldImage
 
-		require.NoError(t, applyBackupSettings(c, cluster, false))
+		_, err := applyBackupSettings(c, cluster, false)
+		require.NoError(t, err)
 
 		assert.Equal(t, heldImage, cluster.Spec.Backups.PGBackRest.Image)
 	})
@@ -1852,7 +1859,8 @@ func TestApplyBackupSettings(t *testing.T) {
 		c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), live)...)
 		cluster := &pgv2.PerconaPGCluster{}
 
-		require.NoError(t, applyBackupSettings(c, cluster, false))
+		_, err := applyBackupSettings(c, cluster, false)
+		require.NoError(t, err)
 
 		assert.Equal(t, oldImage, cluster.Spec.Backups.PGBackRest.Image, "kept the existing image until approved")
 		assert.True(t, c.MaintenanceRequested())
@@ -1863,7 +1871,8 @@ func TestApplyBackupSettings(t *testing.T) {
 			approvedC := newRepoTestContext(t, approvedIn, append(s3Storage("aws", awsParameters, nil), live)...)
 			approvedCluster := &pgv2.PerconaPGCluster{}
 
-			require.NoError(t, applyBackupSettings(approvedC, approvedCluster, false))
+			_, err := applyBackupSettings(approvedC, approvedCluster, false)
+			require.NoError(t, err)
 
 			assert.Equal(t, newImage, approvedCluster.Spec.Backups.PGBackRest.Image)
 		})
@@ -1892,7 +1901,8 @@ func TestApplyBackupSettings_AdoptedCredentials(t *testing.T) {
 	c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), live)...)
 	cluster := &pgv2.PerconaPGCluster{}
 
-	require.NoError(t, applyBackupSettings(c, cluster, false))
+	_, err := applyBackupSettings(c, cluster, false)
+	require.NoError(t, err)
 
 	require.Len(t, cluster.Spec.Backups.PGBackRest.Repos, 2)
 	assert.ElementsMatch(t, []string{v1Secret, "pg-pgbackrest-repo2-creds"}, mounted(cluster))
@@ -1910,7 +1920,8 @@ func TestApplyBackupSettings_AdoptedCredentials(t *testing.T) {
 			objs = append(objs, succeededBackup("pg-repo2-full-abcde", "pg", "repo2"))
 		}
 		out := &pgv2.PerconaPGCluster{}
-		require.NoError(t, applyBackupSettings(newRepoTestContext(t, backupInstance("aws"), objs...), out, false))
+		_, err := applyBackupSettings(newRepoTestContext(t, backupInstance("aws"), objs...), out, false)
+		require.NoError(t, err)
 		return out
 	}
 
@@ -1962,7 +1973,8 @@ func TestKeepBackupSettings_KeepsMigration(t *testing.T) {
 
 	c := newRepoTestContext(t, backupInstance("aws"), append(s3Storage("aws", awsParameters, nil), kept)...)
 	cluster := &pgv2.PerconaPGCluster{}
-	require.NoError(t, applyBackupSettings(c, cluster, false))
+	_, err := applyBackupSettings(c, cluster, false)
+	require.NoError(t, err)
 
 	assert.ElementsMatch(t, []string{"repo1", "repo2"}, repoNames(cluster), "repo2 isn't ready, so repo1 stays")
 	assert.Equal(t, "/pg-pgbouncer/dbc-uid-123", cluster.Spec.Backups.PGBackRest.Global["repo1-path"])
@@ -1986,7 +1998,8 @@ func TestApplyBackupSettings_StorageAddedDuringMigration(t *testing.T) {
 		assert.True(t, found)
 		assert.Equal(t, "repo3", repoName)
 
-		require.NoError(t, applyBackupSettings(c, cluster, false))
+		_, err := applyBackupSettings(c, cluster, false)
+		require.NoError(t, err)
 
 		assert.ElementsMatch(t, []string{"repo1", "repo2", "repo3"}, repoNames(cluster))
 		assert.Equal(t, "/pg-pgbouncer/dbc-uid-123", cluster.Spec.Backups.PGBackRest.Global["repo1-path"])
@@ -2009,7 +2022,8 @@ func TestApplyBackupSettings_StorageAddedDuringMigration(t *testing.T) {
 
 		// repo1 has to go first: giving "new" its slot at once would rewrite
 		// its path in place.
-		require.NoError(t, applyBackupSettings(c, cluster, false))
+		_, err := applyBackupSettings(c, cluster, false)
+		require.NoError(t, err)
 		assert.ElementsMatch(t, []string{"repo2", "repo3", "repo4"}, repoNames(cluster))
 		assert.JSONEq(t, `{"aws":1,"b":2,"c":3}`, cluster.Annotations[repoSlotMapAnnotation])
 		assert.NotContains(t, cluster.Annotations, repoPathMigrationAnnotation)
@@ -2019,13 +2033,15 @@ func TestApplyBackupSettings_StorageAddedDuringMigration(t *testing.T) {
 		live.Spec = cluster.Spec
 		require.NoError(t, c.Client().Update(c.Context(), live))
 		cluster = &pgv2.PerconaPGCluster{}
-		require.NoError(t, applyBackupSettings(c, cluster, false))
+		_, err = applyBackupSettings(c, cluster, false)
+		require.NoError(t, err)
 		assert.ElementsMatch(t, []string{"repo2", "repo3", "repo4"}, repoNames(cluster))
 
 		live.Status.PGBackRest.Repos = live.Status.PGBackRest.Repos[1:]
 		require.NoError(t, c.Client().Update(c.Context(), live))
 		cluster = &pgv2.PerconaPGCluster{}
-		require.NoError(t, applyBackupSettings(c, cluster, false))
+		_, err = applyBackupSettings(c, cluster, false)
+		require.NoError(t, err)
 		assert.ElementsMatch(t, []string{"repo1", "repo2", "repo3", "repo4"}, repoNames(cluster))
 		assert.JSONEq(t, `{"aws":1,"b":2,"c":3,"new":0}`, cluster.Annotations[repoSlotMapAnnotation])
 	})
@@ -2079,7 +2095,8 @@ func TestApplyBackupSettings_AdoptedSharedCredentials(t *testing.T) {
 
 		cluster := &pgv2.PerconaPGCluster{}
 		c := newRepoTestContext(t, backupInstance("a", "b"), append(storages("a", "b"), v1Cluster("repo2"))...)
-		require.NoError(t, applyBackupSettings(c, cluster, false))
+		_, err := applyBackupSettings(c, cluster, false)
+		require.NoError(t, err)
 
 		assert.ElementsMatch(t, []string{"repo1", "repo2", "repo3", "repo4"}, repoNames(cluster))
 		assert.JSONEq(t, `{"a":2,"b":3}`, cluster.Annotations[repoSlotMapAnnotation])
@@ -2090,7 +2107,7 @@ func TestApplyBackupSettings_AdoptedSharedCredentials(t *testing.T) {
 
 		objs := append(storages("a", "b", "c"), midMigration(), succeededBackup("pg-repo3-full", "pg", "repo3"))
 		c := newRepoTestContext(t, backupInstance("a", "b", "c"), objs...)
-		err := applyBackupSettings(c, &pgv2.PerconaPGCluster{}, false)
+		_, err := applyBackupSettings(c, &pgv2.PerconaPGCluster{}, false)
 
 		cfgErr := controller.AsBackupConfigError(err)
 		require.NotNil(t, cfgErr, "got %v", err)
@@ -2103,7 +2120,8 @@ func TestApplyBackupSettings_AdoptedSharedCredentials(t *testing.T) {
 		objs := append(storages("a", "b"), midMigration(),
 			succeededBackup("pg-repo3-full", "pg", "repo3"), succeededBackup("pg-repo4-full", "pg", "repo4"))
 		cluster := &pgv2.PerconaPGCluster{}
-		require.NoError(t, applyBackupSettings(newRepoTestContext(t, backupInstance("a", "b"), objs...), cluster, false))
+		_, err := applyBackupSettings(newRepoTestContext(t, backupInstance("a", "b"), objs...), cluster, false)
+		require.NoError(t, err)
 
 		assert.ElementsMatch(t, []string{"repo3", "repo4"}, repoNames(cluster))
 		assert.NotContains(t, cluster.Spec.Backups.PGBackRest.Configuration, projection(v1Secret))
@@ -2131,7 +2149,8 @@ repo3-s3-key-secret = secret3
 
 		c := newRepoTestContext(t, backupInstance("a", "b"), append(storages("a", "b"), v1Cluster("repo2", "repo3"), v1Credentials(v1Conf))...)
 		cluster := &pgv2.PerconaPGCluster{}
-		require.NoError(t, applyBackupSettings(c, cluster, false))
+		_, err := applyBackupSettings(c, cluster, false)
+		require.NoError(t, err)
 
 		// repo3 has no storage, so it goes first and b takes its slot later.
 		assert.ElementsMatch(t, []string{"repo1", "repo2", "repo4"}, repoNames(cluster))
@@ -2156,7 +2175,8 @@ repo3-s3-key-secret = secret3
 		reconcile := func() *pgv2.PerconaPGCluster {
 			t.Helper()
 			cluster := &pgv2.PerconaPGCluster{}
-			require.NoError(t, applyBackupSettings(c, cluster, false))
+			_, err := applyBackupSettings(c, cluster, false)
+			require.NoError(t, err)
 
 			// An archiving repo must never get another path.
 			for repo, path := range live.Spec.Backups.PGBackRest.Global {
@@ -2225,7 +2245,8 @@ repo3-s3-key-secret = secret3
 
 		c := newRepoTestContext(t, backupInstance("a", "b", "c", "new"), append(storages("a", "b", "c", "new"), v1Cluster("repo2", "repo3"), v1Credentials(v1Conf))...)
 		cluster := &pgv2.PerconaPGCluster{}
-		require.NoError(t, applyBackupSettings(c, cluster, false))
+		_, err := applyBackupSettings(c, cluster, false)
+		require.NoError(t, err)
 		assert.JSONEq(t, `{"a":3,"b":1,"c":2}`, cluster.Annotations[repoSlotMapAnnotation])
 	})
 
@@ -2238,7 +2259,7 @@ repo3-s3-key-secret = secret3
 			t.Parallel()
 
 			c := newRepoTestContext(t, backupInstance("a", "b", "c"), append(storages("a", "b", "c"), v1Cluster("repo2", "repo3"), v1Credentials(conf))...)
-			err := applyBackupSettings(c, &pgv2.PerconaPGCluster{}, false)
+			_, err := applyBackupSettings(c, &pgv2.PerconaPGCluster{}, false)
 
 			cfgErr := controller.AsBackupConfigError(err)
 			require.NotNil(t, cfgErr, "got %v", err)

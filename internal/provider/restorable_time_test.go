@@ -248,7 +248,8 @@ func TestApplyBackupSettings_RestorableTimeTracking(t *testing.T) {
 		c := newContext(t, operator("percona/percona-postgresql-operator:3.1.2"))
 		cluster := &pgv2.PerconaPGCluster{}
 
-		require.NoError(t, applyBackupSettings(c, cluster, false))
+		_, err := applyBackupSettings(c, cluster, false)
+		require.NoError(t, err)
 
 		require.NotNil(t, cluster.Spec.Backups.TrackLatestRestorableTime)
 		assert.True(t, *cluster.Spec.Backups.TrackLatestRestorableTime)
@@ -258,7 +259,8 @@ func TestApplyBackupSettings_RestorableTimeTracking(t *testing.T) {
 		c := newContext(t, operator("percona/percona-postgresql-operator:3.1.1"))
 		cluster := &pgv2.PerconaPGCluster{}
 
-		require.NoError(t, applyBackupSettings(c, cluster, false))
+		_, err := applyBackupSettings(c, cluster, false)
+		require.NoError(t, err)
 
 		require.NotNil(t, cluster.Spec.Backups.TrackLatestRestorableTime)
 		assert.False(t, *cluster.Spec.Backups.TrackLatestRestorableTime)
@@ -268,7 +270,8 @@ func TestApplyBackupSettings_RestorableTimeTracking(t *testing.T) {
 		c := newContext(t)
 		cluster := &pgv2.PerconaPGCluster{}
 
-		require.NoError(t, applyBackupSettings(c, cluster, false))
+		_, err := applyBackupSettings(c, cluster, false)
+		require.NoError(t, err)
 
 		require.NotNil(t, cluster.Spec.Backups.TrackLatestRestorableTime)
 		assert.False(t, *cluster.Spec.Backups.TrackLatestRestorableTime)

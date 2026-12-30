@@ -339,8 +339,12 @@ func (p *Provider) Sync(c *controller.Context) error {
 	// the Instance status. The reconciler treats BackupConfigError specially
 	// by setting the BackupConfigured condition to False rather than failing
 	// the pass.
+	//
+	// It also returns the PerconaPGBackup it held a repo slot migration step
+	// back for, if it did: see unfinishedClusterBackup.
 	var backupConfigErr error
-	if err := applyBackupSettings(c, cluster, restoring); err != nil {
+	migrationPausedBy, err := applyBackupSettings(c, cluster, restoring)
+	if err != nil {
 		if controller.AsBackupConfigError(err) == nil {
 			return err
 		}
@@ -382,13 +386,18 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if err != nil {
 		return err
 	}
+	if backupConfigErr == nil && migrationPausedBy != "" {
+		return repoSlotMigrationPausedWait(c, migrationPausedBy, retryIn)
+	}
 	return syncOutcome(backupConfigErr, retryIn, waitingFor)
 }
 
 // syncOutcome is what a Sync that applied the cluster returns: the backup
 // configuration error, if any, which the runtime reports as a problem;
 // otherwise a wait until a migration backup is retried, because nothing else
-// wakes the Instance up when the retry is due; otherwise nil.
+// wakes the Instance up when the retry is due; otherwise nil. A Sync that
+// held a repo slot migration step back for a backup returns
+// repoSlotMigrationPausedWait instead.
 func syncOutcome(backupConfigErr error, retryIn time.Duration, waitingFor string) error {
 	switch {
 	case backupConfigErr != nil:

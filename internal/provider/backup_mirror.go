@@ -317,7 +317,7 @@ func deriveBackupType(backupName, clusterName, repoName string) pg.PgBackupType 
 // restore ends, the next non-restoring Sync removes both the ad hoc repo
 // (by applying pgCluster, which never carries it) and its now-orphaned
 // Secret (by this cleanup) together.
-func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster, restoring bool) error {
+func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster, restoring bool) (string, error) {
 	if c.Instance().Spec.Backup == nil || !c.Instance().Spec.Backup.Enabled {
 		backupsEnabled := false
 		pgCluster.Spec.Backups.Enabled = &backupsEnabled
@@ -336,25 +336,25 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 					},
 				}
 				if err := c.Delete(orphan); err != nil && !apierrors.IsNotFound(err) {
-					return fmt.Errorf("delete credential secret %q: %w", secretName, err)
+					return "", fmt.Errorf("delete credential secret %q: %w", secretName, err)
 				}
 			}
 		}
 		// Clear the slot map annotation since backups are disabled.
 		delete(pgCluster.Annotations, repoSlotMapAnnotation)
-		return nil
+		return "", nil
 	}
 
 	backupClass, err := c.BackupClassForInstance()
 	if err != nil {
-		return &controller.BackupConfigError{Reason: "BackupClassLookupFailed", Message: err.Error()}
+		return "", &controller.BackupConfigError{Reason: "BackupClassLookupFailed", Message: err.Error()}
 	}
 	if err := controller.ValidateInstanceBackupAgainstClass(c.Instance(), backupClass); err != nil {
 		reason := "InvalidBackupConfiguration"
 		if errors.Is(err, controller.ErrBackupClassLimitsExceeded) {
 			reason = controller.LimitsExceededReason
 		}
-		return &controller.BackupConfigError{Reason: reason, Message: err.Error()}
+		return "", &controller.BackupConfigError{Reason: reason, Message: err.Error()}
 	}
 
 	// pgCluster.Spec.Backups.PGBackRest.Image is normally already resolved
@@ -366,16 +366,16 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 	// pods without maintenance approval.
 	live := &pgv2.PerconaPGCluster{}
 	if err := c.Get(live, c.Instance().Name); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("get existing PerconaPGCluster for slot map: %w", err)
+		return "", fmt.Errorf("get existing PerconaPGCluster for slot map: %w", err)
 	}
 	if pgCluster.Spec.Backups.PGBackRest.Image == "" {
 		providerSpec, err := c.ProviderSpec()
 		if err != nil {
-			return err
+			return "", err
 		}
 		pgBackRestImage := controller.GetDefaultImage(providerSpec, componentTypePGBackRest)
 		if pgBackRestImage == "" {
-			return &controller.BackupConfigError{Reason: "BackupImageUnavailable", Message: "cannot resolve default pgbackrest image from provider versions catalog"}
+			return "", &controller.BackupConfigError{Reason: "BackupImageUnavailable", Message: "cannot resolve default pgbackrest image from provider versions catalog"}
 		}
 		pgCluster.Spec.Backups.PGBackRest.Image = gatedPGBackRestImage(c, live, pgBackRestImage)
 	}
@@ -384,35 +384,45 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 	// on the LIVE PGCluster (not the fresh in-memory one we're building), then
 	// preserve slots for storages that still exist and assign free slots to new ones.
 	if len(c.Instance().Spec.Backup.Storages) == 0 {
-		return &controller.BackupConfigError{Reason: "NoStoragesConfigured", Message: "spec.backup.enabled=true requires at least one storage"}
+		return "", &controller.BackupConfigError{Reason: "NoStoragesConfigured", Message: "spec.backup.enabled=true requires at least one storage"}
 	}
 	for _, storage := range c.Instance().Spec.Backup.Storages {
 		if storage.StorageRef.Name == "" {
-			return &controller.BackupConfigError{Reason: "StorageReferenceMissing", Message: fmt.Sprintf("backup storage %q must set storageRef.name", storage.StorageRef.Name)}
+			return "", &controller.BackupConfigError{Reason: "StorageReferenceMissing", Message: fmt.Sprintf("backup storage %q must set storageRef.name", storage.StorageRef.Name)}
 		}
+	}
+
+	// No repo slot migration step while the operator runs a backup: see
+	// unfinishedClusterBackup.
+	pausedBy, err := unfinishedClusterBackup(c)
+	if err != nil {
+		return "", err
 	}
 
 	// The slots of unfinished migrations stay reserved. Finished ones are
 	// dropped first, or a new storage could wait for their slot forever.
 	existingSlots := loadRepoSlotMap(live)
-	pending, err := pendingRepoSlotMigrations(c, live, reconcileRepoSlotMap(existingSlots, c.Instance().Spec.Backup.Storages))
+	pending, _, err := pendingRepoSlotMigrations(c, live, reconcileRepoSlotMap(existingSlots, c.Instance().Spec.Backup.Storages), pausedBy)
 	if err != nil {
-		return err
+		return "", err
 	}
 	slotMap := reconcileRepoSlotMap(existingSlots, c.Instance().Spec.Backup.Storages, pending...)
 	for _, storage := range c.Instance().Spec.Backup.Storages {
 		if _, ok := slotMap[storage.StorageRef.Name]; !ok {
-			return &controller.BackupConfigError{Reason: "SlotAssignmentFailed", Message: fmt.Sprintf("no repo slot assigned for storage %q", storage.StorageRef.Name)}
+			return "", &controller.BackupConfigError{Reason: "SlotAssignmentFailed", Message: fmt.Sprintf("no repo slot assigned for storage %q", storage.StorageRef.Name)}
 		}
 	}
 
 	storages, err := c.BackupStorages()
 	if err != nil {
-		return fmt.Errorf("resolve backup storages: %w", err)
+		return "", fmt.Errorf("resolve backup storages: %w", err)
 	}
-	retiring, err := migrateRepoSlotPaths(c, live, slotMap, storages)
+	retiring, deferred, err := migrateRepoSlotPaths(c, live, slotMap, storages, pausedBy)
 	if err != nil {
-		return err
+		return "", err
+	}
+	if !deferred {
+		pausedBy = ""
 	}
 
 	// A storage that waits for a slot keeps the repo it has.
@@ -426,7 +436,7 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 	}
 	rendered, err := buildPGBackRestRepos(c, live, toRender)
 	if err != nil {
-		return err
+		return "", err
 	}
 	// Keep every retiring slot rendered exactly as the live cluster has it
 	// -- untouched -- until its replacement catches up; see
@@ -439,18 +449,19 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 	}
 	switch foreign := foreignConfiguration(live, c.Name()); {
 	case len(retiring) == 0 || len(foreign) == 0:
-	case waiting:
+	case waiting && pausedBy == "":
 		// Storages move in turns, so an old repo's slot is reused while
-		// others still need their credentials.
+		// others still need their credentials. Not while a step is held
+		// back for a backup: the split changes the configuration too.
 		if err := rendered.splitForeignConfiguration(c, foreign, held); err != nil {
-			return err
+			return "", err
 		}
 	default:
 		rendered.configuration = append(rendered.configuration, foreign...)
 	}
 	for _, secret := range rendered.secrets {
 		if err := c.Apply(secret); err != nil {
-			return fmt.Errorf("apply pgBackRest credential secret %q: %w", secret.Name, err)
+			return "", fmt.Errorf("apply pgBackRest credential secret %q: %w", secret.Name, err)
 		}
 	}
 
@@ -495,12 +506,12 @@ func applyBackupSettings(c *controller.Context, pgCluster *pgv2.PerconaPGCluster
 				},
 			}
 			if err := c.Delete(orphan); err != nil && !apierrors.IsNotFound(err) {
-				return fmt.Errorf("delete orphaned credential secret %q: %w", secretName, err)
+				return "", fmt.Errorf("delete orphaned credential secret %q: %w", secretName, err)
 			}
 		}
 	}
 
-	return nil
+	return pausedBy, nil
 }
 
 // keepBackupSettings renders onto pgCluster the backup configuration the live
@@ -730,8 +741,8 @@ func currentRepoBackups(pgCluster *pgv2.PerconaPGCluster, backups []pgv2.Percona
 // hold the credentials of every old repo, so none of their slots can be
 // reused while it is mounted. Storages that wait for a slot are left out too:
 // migrateRepoSlotPaths decides on them anew.
-func pendingRepoSlotMigrations(c *controller.Context, live *pgv2.PerconaPGCluster, slotMap repoSlotMap) ([]retiringRepoSlot, error) {
-	var retiring, kept []retiringRepoSlot
+func pendingRepoSlotMigrations(c *controller.Context, live *pgv2.PerconaPGCluster, slotMap repoSlotMap, pausedBy string) ([]retiringRepoSlot, bool, error) {
+	var retiring, kept, complete []retiringRepoSlot
 	for _, r := range loadRetiringRepoSlots(live) {
 		// An entry for a storage no longer configured at all (e.g. removed
 		// mid-migration) isn't kept: there is nothing left to wait for.
@@ -746,18 +757,26 @@ func pendingRepoSlotMigrations(c *controller.Context, live *pgv2.PerconaPGCluste
 		if repoName := pgBackRestRepoName(newSlot); isStanzaCreated(live, repoName) {
 			hasBackup, err := repoHasSucceededBackup(c, live, repoName)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			if hasBackup {
+				complete = append(complete, r)
 				continue // migration complete
 			}
 		}
 		kept = append(kept, r)
 	}
 	if len(kept) > 0 && len(foreignConfiguration(live, c.Name())) > 0 {
-		return retiring, nil
+		return retiring, false, nil
 	}
-	return kept, nil
+	if pausedBy != "" && len(complete) > 0 {
+		// The old repos of complete migrations stay while a backup runs:
+		// see unfinishedClusterBackup.
+		return slices.DeleteFunc(retiring, func(r retiringRepoSlot) bool {
+			return !slices.Contains(kept, r) && !slices.Contains(complete, r)
+		}), true, nil
+	}
+	return kept, false, nil
 }
 
 // migrateRepoSlotPaths protects a live, already-archiving pgBackRest repo
@@ -798,14 +817,20 @@ func pendingRepoSlotMigrations(c *controller.Context, live *pgv2.PerconaPGCluste
 // another slot, or, when none is free, it is removed from slotMap and gets one
 // on a later call.
 //
+// While pausedBy, a PerconaPGBackup the operator has not finished, is set it
+// takes no step (see unfinishedClusterBackup): a storage that has to move
+// waits, keeping its repo, and a complete migration keeps its old repo. It
+// then reports whether that held a step back.
+//
 // Returns a *controller.BackupConfigError when a storage has to move but no
 // slot will become free: all maxPGBackRestRepos are in active use, so the
 // user must free one (e.g. remove an unused storage) before the path change
-// can be applied safely.
-func migrateRepoSlotPaths(c *controller.Context, live *pgv2.PerconaPGCluster, slotMap repoSlotMap, storages []controller.ResolvedBackupStorage) ([]retiringRepoSlot, error) {
-	retiring, err := pendingRepoSlotMigrations(c, live, slotMap)
+// can be applied safely. Not while pausedBy is set: the check is made once
+// the backup has finished.
+func migrateRepoSlotPaths(c *controller.Context, live *pgv2.PerconaPGCluster, slotMap repoSlotMap, storages []controller.ResolvedBackupStorage, pausedBy string) ([]retiringRepoSlot, bool, error) {
+	retiring, deferred, err := pendingRepoSlotMigrations(c, live, slotMap, pausedBy)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	var onLive, occupied [maxPGBackRestRepos]bool
@@ -852,7 +877,8 @@ func migrateRepoSlotPaths(c *controller.Context, live *pgv2.PerconaPGCluster, sl
 		}
 		old := retiringRepoSlot{Slot: slot, Storage: s.Name()}
 		newSlot := freeSlot()
-		if newSlot == -1 {
+		if newSlot == -1 || pausedBy != "" {
+			deferred = deferred || newSlot != -1
 			waiting = append(waiting, old)
 			continue
 		}
@@ -860,9 +886,9 @@ func migrateRepoSlotPaths(c *controller.Context, live *pgv2.PerconaPGCluster, sl
 		slotMap[s.Name()] = newSlot
 		retiring = append(retiring, old)
 	}
-	if len(waiting) > 0 && len(retiring) == 0 && !slices.Contains(occupied[:], false) {
+	if len(waiting) > 0 && len(retiring) == 0 && !slices.Contains(occupied[:], false) && pausedBy == "" {
 		repoName := pgBackRestRepoName(waiting[0].Slot)
-		return nil, &controller.BackupConfigError{
+		return nil, false, &controller.BackupConfigError{
 			Reason: "RepoSlotMigrationBlocked",
 			Message: fmt.Sprintf(
 				"backup storage %q now renders to a different path than the live, already-archiving %s (%s): "+
@@ -884,6 +910,11 @@ func migrateRepoSlotPaths(c *controller.Context, live *pgv2.PerconaPGCluster, sl
 		}
 		newSlot := freeSlot()
 		switch {
+		case newSlot != -1 && pausedBy != "" && !occupied[slot] && mustMove(s):
+			// It would move off a live repo, which waits for the backup.
+			occupied[slot] = true
+			waiting = append(waiting, retiringRepoSlot{Slot: slot, Storage: s.Name()})
+			deferred = true
 		case newSlot != -1:
 			if !occupied[slot] && mustMove(s) {
 				occupied[slot] = true
@@ -899,7 +930,7 @@ func migrateRepoSlotPaths(c *controller.Context, live *pgv2.PerconaPGCluster, sl
 		}
 	}
 
-	return append(retiring, waiting...), nil
+	return append(retiring, waiting...), deferred, nil
 }
 
 // pgBackRestCredentialSecretName returns a deterministic name for the

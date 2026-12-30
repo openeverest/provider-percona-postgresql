@@ -19,6 +19,12 @@ spec:
     - script:
         content: kubectl -n $NAMESPACE get events --field-selector type=Warning --sort-by=.lastTimestamp | tail -40
     - script:
+        content: kubectl -n $NAMESPACE get jobs -o yaml
+    - script:
+        content: |
+          # The pods of the operator's manual backup Jobs, which say why a backup failed.
+          kubectl -n "$NAMESPACE" logs -l postgres-operator.crunchydata.com/pgbackrest-backup=manual --all-containers --prefix --tail=50 --max-log-requests=20 || true
+    - script:
         content: |
           POD="$(kubectl -n "$NAMESPACE" get pod -l postgres-operator.crunchydata.com/cluster=pg-multi,postgres-operator.crunchydata.com/instance-set=instance1 -o name | head -1)"
           kubectl -n "$NAMESPACE" exec "$POD" -c database -- pgbackrest info --stanza=db || true
