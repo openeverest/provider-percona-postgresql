@@ -9,6 +9,8 @@ spec:
     engine:
       type: postgresql
       replicas: 3
+      storage:
+        size: 1Gi
     proxy:
       type: pgbouncer
       replicas: 1

@@ -1,0 +1,21 @@
+# The shape defaults, which spec 015 freezes, and no capacity default: no
+# requests or limits on either component.
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: test-pg-defaults
+spec:
+  instances:
+    - name: instance1
+      replicas: 2
+      (resources.limits == null): true
+      (resources.requests == null): true
+      dataVolumeClaimSpec:
+        resources:
+          requests:
+            storage: 1Gi
+  proxy:
+    pgBouncer:
+      replicas: 2
+      (resources.limits == null): true
+      (resources.requests == null): true

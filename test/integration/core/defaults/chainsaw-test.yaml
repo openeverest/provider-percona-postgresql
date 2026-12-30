@@ -1,0 +1,69 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: core-defaults
+spec:
+  description: |
+    Capacity has no server default (spec 015, openeverest/specs#45). An
+    Instance without an engine storage size is rejected, naming the path. A
+    minimal Instance that sets only the size gets the shape defaults, 2
+    PostgreSQL instances and 2 PgBouncer pods, with no requests or limits.
+    The chart ships the default ClusterInstancePreset with v1's small size.
+    The Percona operator is scaled to 0: the test reads only the
+    PerconaPGCluster the provider writes.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,perconapgclusters.pgv2.percona.com -o yaml
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-postgresql
+        tail: 100
+  steps:
+    - name: scale-down-pg-operator
+      try:
+        - script:
+            content: |
+              kubectl -n provider-system scale deployment/provider-percona-postgresql-pg-operator --replicas=0
+              kubectl -n provider-system wait --for=jsonpath='{.spec.replicas}'=0 deployment/provider-percona-postgresql-pg-operator --timeout=60s
+        - assert:
+            file: 00-assert.yaml
+
+    - name: reject-instance-without-storage-size
+      try:
+        - script:
+            content: kubectl apply --dry-run=server -n $NAMESPACE -f 05-instance-without-size.yaml
+            check:
+              ($error != null): true
+              (contains($stderr, 'spec.components[engine].storage.size')): true
+
+    - name: create-minimal-instance
+      try:
+        - apply:
+            file: 10-create-minimal-instance.yaml
+        - assert:
+            file: 10-assert.yaml
+
+    - name: default-preset
+      try:
+        - assert:
+            file: 20-assert-default-preset.yaml
+
+    - name: delete-instance
+      try:
+        - script:
+            content: |
+              kubectl -n $NAMESPACE delete instance/test-pg-defaults perconapgclusters.pgv2.percona.com/test-pg-defaults --wait=false --ignore-not-found && sleep 5
+              kubectl -n $NAMESPACE patch perconapgclusters.pgv2.percona.com/test-pg-defaults -p '{"metadata":{"finalizers":null}}' --type merge || true
+        - wait:
+            apiVersion: core.openeverest.io/v1alpha1
+            kind: Instance
+            name: test-pg-defaults
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: pgv2.percona.com/v2
+            kind: PerconaPGCluster
+            name: test-pg-defaults
+            for:
+              deletion: {}

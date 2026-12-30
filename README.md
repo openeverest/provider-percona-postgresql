@@ -148,9 +148,10 @@ spec:
       type: postgresql
       replicas: 3
       resources:
+        limits:
+          memory: 4Gi
         requests:
           cpu: 500m
-          memory: 2G
       storage:
         size: 10Gi
     proxy:
@@ -159,10 +160,27 @@ spec:
 ```
 
 Component names are defined by this provider — see [definition/provider.yaml](definition/provider.yaml).
-`proxy` is required in the `cluster` topology and its `replicas` must be set explicitly; use
-`replicas: 0` to run without pgBouncer.
+`proxy` is required in the `cluster` topology; use `replicas: 0` to run without pgBouncer.
 PgBouncer drops a server connection that has been silent for about 15 seconds, so after a node is
 lost clients reconnect to the new primary instead of waiting on the old one.
+`components.engine.storage.size` is required: capacity has no default. The rest of the shape
+does: an Instance that leaves `replicas` unset runs 2 PostgreSQL instances and 2 pgBouncer pods.
+An Instance with no `resources` runs without requests or limits; `resources: {}` is the same.
+When the engine sets `resources`, it must set `limits.memory`; a CPU limit is never required.
+On a new cluster, a request left unset is set to its limit; no request may exceed its limit.
+
+| Component | `resources` | `storage` | `schedulingPolicy` |
+|---|---|---|---|
+| `engine` | `{}` or absent: no requests or limits | `size` required | `{}` means no policy |
+| `proxy` | `{}` or absent: no requests or limits | not used | `{}` means no policy |
+
+For a sized database without choosing every value, start from the default preset the chart
+installs, `pg-small` (`default: true` in the chart values): v1's small size, with 2 instances
+of 1 CPU / 2Gi and 25Gi, and 2 pgBouncer pods of 200m / 128Mi, as limits. The wizard pre-fills
+the same values. Change or turn off the presets with the chart's `presets` value.
+
+With no `schedulingPolicy`, the operator spreads PostgreSQL pods across nodes and zones
+only when it can (`ScheduleAnyway`), so a minimal Instance also runs on a single node.
 `spec.version` and `spec.topology` are optional; the provider defaults apply.
 More examples live in [examples/](examples/).
 

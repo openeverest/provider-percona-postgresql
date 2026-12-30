@@ -17,7 +17,10 @@ package provider
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -36,6 +39,7 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 	componentsPath := field.NewPath("spec", "components")
 
 	var errs field.ErrorList
+	var warnings []string
 	bundle := map[string]string{}
 	if name := controller.EffectiveVersionBundleName(spec, instance); name != "" {
 		resolved, err := controller.ResolveVersionBundle(spec, name)
@@ -50,12 +54,14 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 	if engine, ok := instance.Spec.Components[common.ComponentEngine]; !ok {
 		errs = append(errs, field.Required(enginePath, ""))
 	} else {
-		switch {
-		case engine.Replicas == nil:
-			errs = append(errs, field.Required(enginePath.Child("replicas"), ""))
-		case *engine.Replicas < 1:
+		// Unset replicas get defaultEngineReplicas.
+		if engine.Replicas != nil && *engine.Replicas < 1 {
 			errs = append(errs, field.Invalid(enginePath.Child("replicas"), *engine.Replicas, "must be at least 1"))
 		}
+		sizeErrs, sizeWarnings := validateEngineStorageSize(enginePath.Child("storage", "size"), in, engine)
+		errs = append(errs, sizeErrs...)
+		warnings = append(warnings, sizeWarnings...)
+		errs = append(errs, validateResources(enginePath.Child("resources"), engine.Resources, true)...)
 		errs = append(errs, validateImage(spec, enginePath, common.ComponentEngine, engine, bundle, componentTypePostgreSQL)...)
 		if err := validateEngineConfiguration(engine); err != nil {
 			errs = append(errs, field.Invalid(
@@ -99,12 +105,11 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 	if proxy, ok := instance.Spec.Components[common.ComponentProxy]; !ok {
 		errs = append(errs, field.Required(proxyPath, ""))
 	} else {
-		switch {
-		case proxy.Replicas == nil:
-			errs = append(errs, field.Required(proxyPath.Child("replicas"), ""))
-		case *proxy.Replicas < 0:
+		// Unset replicas get defaultProxyReplicas; 0 turns PGBouncer off.
+		if proxy.Replicas != nil && *proxy.Replicas < 0 {
 			errs = append(errs, field.Invalid(proxyPath.Child("replicas"), *proxy.Replicas, "must not be negative"))
 		}
+		errs = append(errs, validateResources(proxyPath.Child("resources"), proxy.Resources, false)...)
 		errs = append(errs, validateImage(spec, proxyPath, common.ComponentProxy, proxy, bundle, componentTypePGBouncer)...)
 		if err := validateProxyConfiguration(proxy); err != nil {
 			errs = append(errs, field.Invalid(
@@ -130,7 +135,7 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 
 	errs = append(errs, validateBackupSchedules(instance)...)
 
-	return controller.ValidationResult{Errors: errs}
+	return controller.ValidationResult{Errors: errs, Warnings: warnings}
 }
 
 // validateBackupSchedules checks the schedules of each backup storage:
@@ -192,6 +197,64 @@ func validateBackupSchedules(instance *corev1alpha1.Instance) field.ErrorList {
 					[]corev1alpha1.BackupScheduleRetentionType{corev1alpha1.BackupScheduleRetentionTypeCount},
 				))
 			}
+		}
+	}
+	return errs
+}
+
+// validateEngineStorageSize requires the engine to set its volume size:
+// capacity is never defaulted (spec 015, D-7).
+//
+// Legacy path: an Instance stored before the size was required is not
+// rejected, so that an upgrade stalls nothing and the Instance stays Ready.
+// That is an update of an Instance that had no size, and the runtime's check
+// of the stored Instance at reconcile, which passes no old object but a
+// resourceVersion. Such an Instance gets a warning instead, which the runtime
+// records as a Warning Event at reconcile, and Sync keeps its volumes at
+// their size (legacyStorageSize). Removing a size is still rejected. Remove
+// the path with legacyEngineStorage.
+//
+// TODO: after the core bump (pg#164), drop the reconcile skip and rely on
+// core's reconcile ratchet (openeverest/openeverest#4099), which reports a
+// non-blocking SpecOutdated notice for a stored Instance that fails a newer
+// rule.
+func validateEngineStorageSize(path *field.Path, in controller.ValidationInput, engine corev1alpha1.ComponentSpec) (field.ErrorList, []string) {
+	if hasEngineStorageSize(engine) {
+		return nil, nil
+	}
+	legacy := in.Old == nil && in.Instance.ResourceVersion != ""
+	if in.Old != nil {
+		old, ok := in.Old.Spec.Components[common.ComponentEngine]
+		legacy = ok && !hasEngineStorageSize(old)
+	}
+	if legacy {
+		return nil, []string{"StorageSizeRequired: " + path.String() + " is not set: the volumes keep the size they have (" + legacyEngineStorage +
+			" unless it was changed on the cluster). Write that size into the Instance: it has no default, and a new Instance must set it"}
+	}
+	return field.ErrorList{field.Required(path,
+		"set the size of the PostgreSQL data volumes, for example 25Gi; it has no default")}, nil
+}
+
+// validateResources checks a component's resources. Absent resources and
+// resources: {} both mean no requests or limits. A set group must carry a
+// memory limit for PostgreSQL (requireMemoryLimit); a CPU limit is never
+// required. No request may exceed its limit, which Kubernetes would reject
+// only when it creates the pods.
+func validateResources(path *field.Path, res *corev1.ResourceRequirements, requireMemoryLimit bool) field.ErrorList {
+	if res == nil || (len(res.Limits) == 0 && len(res.Requests) == 0) {
+		return nil
+	}
+	var errs field.ErrorList
+	if _, ok := res.Limits[corev1.ResourceMemory]; requireMemoryLimit && !ok {
+		errs = append(errs, field.Required(path.Child("limits", string(corev1.ResourceMemory)),
+			"a memory limit is required whenever resources is set; "+
+				"leave resources out to run without requests or limits"))
+	}
+	for _, name := range slices.Sorted(maps.Keys(res.Requests)) {
+		request := res.Requests[name]
+		if limit, ok := res.Limits[name]; ok && request.Cmp(limit) > 0 {
+			errs = append(errs, field.Invalid(path.Child("requests", string(name)), request.String(),
+				"must be less than or equal to the "+string(name)+" limit "+limit.String()))
 		}
 	}
 	return errs
