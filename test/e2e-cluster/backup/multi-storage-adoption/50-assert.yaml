@@ -16,8 +16,8 @@ kind: PerconaPGBackup
 metadata:
   name: pg-multi-repo4-migration-1
   labels:
-    openeverest.io/repo-migration-backup: repo4
-    openeverest.io/repo-migration-backup-attempt: "1"
+    migration.openeverest.io/repo-migration-backup: repo4
+    migration.openeverest.io/repo-migration-backup-attempt: "1"
 spec:
   pgCluster: pg-multi
   repoName: repo4

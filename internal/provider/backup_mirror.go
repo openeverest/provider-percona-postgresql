@@ -635,7 +635,7 @@ func reconcileRepoSlotMap(existing repoSlotMap, storages []oecorev1.InstanceBack
 
 // repoPathMigrationAnnotation persists which repo slots are mid-migration.
 // See migrateRepoSlotPaths.
-const repoPathMigrationAnnotation = "openeverest.io/repo-path-migrations"
+const repoPathMigrationAnnotation = "migration.openeverest.io/repo-path-migrations"
 
 // retiringRepoSlot is one storage's old repo slot, kept rendered verbatim
 // (via pgBackRestRepos.hold) while its replacement -- the slot repoSlotMap

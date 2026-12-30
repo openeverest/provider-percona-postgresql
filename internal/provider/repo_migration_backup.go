@@ -41,10 +41,10 @@ import (
 const (
 	// labelRepoMigrationBackup marks a PerconaPGBackup the provider took to
 	// complete a repo slot migration. Its value is the repo it backs up.
-	labelRepoMigrationBackup = "openeverest.io/repo-migration-backup"
+	labelRepoMigrationBackup = "migration.openeverest.io/repo-migration-backup"
 	// labelRepoMigrationBackupAttempt numbers the backups taken for one repo,
 	// from 1. A failed one is retried under the next number.
-	labelRepoMigrationBackupAttempt = "openeverest.io/repo-migration-backup-attempt"
+	labelRepoMigrationBackupAttempt = "migration.openeverest.io/repo-migration-backup-attempt"
 
 	// repoMigrationBackupRetryBase is how long the provider waits before it
 	// retries a failed migration backup the first time. Each failure doubles
