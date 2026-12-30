@@ -12,9 +12,9 @@ spec:
     storages:
       - storageRef:
           name: seaweedfs-storage
-        # A schedule is required: the provider prunes storages that have
-        # neither schedules nor Backup CRs, which would disable backups
-        # before the on-demand Backup in this suite is created.
+        # The schedule and PITR each keep the provider from pruning this
+        # storage, which would disable backups before the on-demand Backup
+        # in this suite is created.
         schedules:
           - name: full
             enabled: true

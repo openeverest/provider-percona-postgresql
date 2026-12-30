@@ -312,8 +312,8 @@ func (p *Provider) Sync(c *controller.Context) error {
 		return err
 	}
 
-	// Automatically remove storages that have no schedules and no Backup CRs
-	// referencing them. This frees repo slots for reuse.
+	// Free the repo slots of storages that are no longer in use (see
+	// pruneUnreferencedStorages).
 	if _, err := pruneUnreferencedStorages(c); err != nil {
 		return err
 	}
