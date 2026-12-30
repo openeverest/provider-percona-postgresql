@@ -1,0 +1,25 @@
+# The provider takes no backup of the repo the operator backs up, nor of a
+# repo that is going away.
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGBackup
+metadata:
+  labels:
+    openeverest.io/repo-migration-backup: repo3
+---
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGBackup
+metadata:
+  labels:
+    openeverest.io/repo-migration-backup: repo1
+---
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGBackup
+metadata:
+  labels:
+    openeverest.io/repo-migration-backup: repo2
+---
+# Nobody asked for it, so it is not one of the Instance's Backups.
+apiVersion: backup.openeverest.io/v1
+kind: Backup
+metadata:
+  name: pg-multi-repo4-migration-1

@@ -83,6 +83,13 @@ func (p *Provider) Mirror(ctx context.Context, c client.Client, obj client.Objec
 		}
 	}
 
+	// The provider's own backups that complete a repo slot migration are
+	// left out, like the operator's replica-create ones: nobody asked for
+	// them. Their fixed name already keeps isScheduledBackup false.
+	if isRepoMigrationBackup(pgBackup) {
+		return nil, nil
+	}
+
 	// Determine if this is a scheduled backup.
 	if !isScheduledBackup(pgBackup) {
 		return nil, nil

@@ -10,7 +10,9 @@ spec:
     time (see backup/path-migration for the one-repo case). A third storage
     added meanwhile finds every repo slot taken, which is a backup
     configuration error in the middle of the migration. v1's repos must stay
-    until both storages caught up; only then the third gets a slot.
+    until both storages caught up; only then the third gets a slot. Nobody
+    takes a backup: the operator backs up the first new repo, and the
+    provider the second.
   catch:
     - script:
         content: kubectl -n $NAMESPACE get instance,perconapgclusters.pgv2.percona.com,backup,perconapgbackups.pgv2.percona.com,backupstorage -o yaml
@@ -153,12 +155,6 @@ spec:
         - assert:
             file: 40-assert.yaml
 
-    - name: first-storage-caught-up
-      try:
-        - assert:
-            timeout: 6m
-            file: 50-assert.yaml
-
     # Every repo must take WAL: a segment one repo refuses fails
     # archive_command, and PostgreSQL then keeps it and everything after it.
     - name: wal-archived-during-migration
@@ -180,15 +176,13 @@ spec:
               echo "WAL segment $SEGMENT was not archived"
               exit 1
 
-    # Only the first repo gets a backup by itself. The others need a scheduled
-    # or an on-demand one.
-    - name: backup-second-storage
+    - name: storages-caught-up
       try:
-        - apply:
-            file: 60-create-backup.yaml
         - assert:
-            timeout: 6m
-            file: 60-assert.yaml
+            timeout: 8m
+            file: 50-assert.yaml
+        - error:
+            file: 50-errors.yaml
 
     - name: migration-complete
       try:

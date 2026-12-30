@@ -1,4 +1,5 @@
-# storage-b got the slot v1's first repo had, and took its backup there.
+# storage-b got the slot v1's first repo had, and its on-demand backup ran
+# there once it had moved.
 apiVersion: pgv2.percona.com/v2
 kind: PerconaPGBackup
 metadata:

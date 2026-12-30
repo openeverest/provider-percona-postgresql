@@ -17,6 +17,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -150,6 +151,24 @@ func repoAnnotations(slots, migrations string) func(*pgv2.PerconaPGCluster) {
 		if migrations != "" {
 			cluster.Annotations[repoPathMigrationAnnotation] = migrations
 		}
+	}
+}
+
+// statusMigrationBackup returns the attempt-th backup the provider took of
+// repo to complete a repo slot migration, in state.
+func statusMigrationBackup(repo string, attempt int, state pgv2.PGBackupState, errMessage string) *pgv2.PerconaPGBackup {
+	completed := metav1.Now()
+	return &pgv2.PerconaPGBackup{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      repoMigrationBackupName(statusTestName, repo, attempt),
+			Namespace: statusTestNamespace,
+			Labels: map[string]string{
+				labelRepoMigrationBackup:        repo,
+				labelRepoMigrationBackupAttempt: strconv.Itoa(attempt),
+			},
+		},
+		Spec:   pgv2.PerconaPGBackupSpec{PGCluster: statusTestName, RepoName: &repo},
+		Status: pgv2.PerconaPGBackupStatus{State: state, Error: errMessage, CompletedAt: &completed},
 	}
 }
 
@@ -417,7 +436,31 @@ func TestStatus(t *testing.T) {
 			// is still rendered until repo2 has its first backup.
 			name:      "ready but a storage is moving to a new repository",
 			cluster:   readyCluster(repoAnnotations(`{"s3":1}`, `[{"slot":0,"storage":"s3"}]`)),
-			message:   "Moving backups to a new pgBackRest repository: storage s3 from repo1 to repo2. The old repository is retired once the new one has a backup, and the pods then roll once more. The operator takes a backup by itself only to the first repository; for another, take one on demand or wait for a scheduled one",
+			message:   "Moving backups to a new pgBackRest repository: storage s3 from repo1 to repo2. The old repository is retired once the new one has its first backup, and the pods then roll once more",
+			available: controller.Available,
+		},
+		{
+			name:    "ready but the provider is backing up a storage's new repository",
+			cluster: readyCluster(repoAnnotations(`{"s3":2,"s4":3}`, `[{"slot":0,"storage":"s3"},{"slot":1,"storage":"s4"}]`)),
+			objs:    append(rolledOut(), statusMigrationBackup("repo4", 1, pgv2.BackupRunning, "")),
+			message: "Moving backups to new pgBackRest repositories: storage s3 from repo1 to repo3; " +
+				"storage s4 from repo2 to repo4 (the backup my-pg-repo4-migration-1 of repo4 is under way). " +
+				"Each old repository is retired once its new one has its first backup, and the pods then roll once more",
+			available: controller.Available,
+		},
+		{
+			name:      "ready but the provider's backup of a storage's new repository failed",
+			cluster:   readyCluster(repoAnnotations(`{"s3":2,"s4":3}`, `[{"slot":0,"storage":"s3"},{"slot":1,"storage":"s4"}]`)),
+			objs:      append(rolledOut(), statusMigrationBackup("repo4", 1, pgv2.BackupFailed, "access denied")),
+			message:   "storage s4 from repo2 to repo4 (the backup my-pg-repo4-migration-1 of repo4 failed: access denied; it is retried after ",
+			available: controller.Available,
+		},
+		{
+			// Sync has yet to retire the old repositories.
+			name:      "ready, and the new repositories have their backups",
+			cluster:   readyCluster(repoAnnotations(`{"s3":2,"s4":3}`, `[{"slot":0,"storage":"s3"},{"slot":1,"storage":"s4"}]`)),
+			objs:      append(rolledOut(), statusMigrationBackup("repo4", 1, pgv2.BackupSucceeded, "")),
+			message:   "storage s4 from repo2 to repo4 (repo4 has its first backup)",
 			available: controller.Available,
 		},
 		{
@@ -814,6 +857,7 @@ func TestStatusRepoSlotMigrationReady(t *testing.T) {
 	tests := []struct {
 		name       string
 		cluster    *pgv2.PerconaPGCluster
+		objs       []client.Object
 		conditions []metav1.Condition
 
 		ready         bool
@@ -826,6 +870,13 @@ func TestStatusRepoSlotMigrationReady(t *testing.T) {
 			cluster: readyCluster(moving),
 			reason:  oecorev1.ReasonApplyingChanges,
 			message: "Moving backups to a new pgBackRest repository: storage s3 from repo1 to repo2",
+		},
+		{
+			name:    "the provider's backup of a new repository failed",
+			cluster: readyCluster(repoAnnotations(`{"s3":2,"s4":3}`, `[{"slot":0,"storage":"s3"},{"slot":1,"storage":"s4"}]`)),
+			objs:    []client.Object{statusMigrationBackup("repo4", 1, pgv2.BackupFailed, "access denied")},
+			reason:  oecorev1.ReasonApplyingChanges,
+			message: "the backup my-pg-repo4-migration-1 of repo4 failed: access denied; it is retried after",
 		},
 		{
 			name:    "no migration",
@@ -853,7 +904,7 @@ func TestStatusRepoSlotMigrationReady(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := observeStatus(statusContext(t, statusInstanceSpec(), nil, append(rolledOut(), tt.cluster)...))
+			got, err := observeStatus(statusContext(t, statusInstanceSpec(), nil, append(append(rolledOut(), tt.objs...), tt.cluster)...))
 			require.NoError(t, err)
 
 			now := time.Now()

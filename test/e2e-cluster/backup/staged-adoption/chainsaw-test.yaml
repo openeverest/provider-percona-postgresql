@@ -152,7 +152,10 @@ spec:
         - assert:
             file: 30-assert.yaml
 
-    # The operator backs up only the first repo by itself.
+    # The migration needs no backup from anyone: the operator backs up its
+    # replica-create repo (repo4, the first one rendered) and the provider
+    # each repo a storage moves to after it. A storage's own backups still
+    # wait until it has moved, and may land before the provider's.
     - name: backups-wait-for-the-move
       try:
         - apply:
