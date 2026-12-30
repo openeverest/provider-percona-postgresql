@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 )
 
@@ -65,10 +65,10 @@ func TestTypeName(t *testing.T) {
 	}
 }
 
-func provider(engine *apiextensionsv1.JSONSchemaProps) *corev1alpha1.Provider {
-	p := &corev1alpha1.Provider{}
+func provider(engine *apiextensionsv1.JSONSchemaProps) *oecorev1.Provider {
+	p := &oecorev1.Provider{}
 	p.Name = "provider-test"
-	p.Spec.Components = map[string]corev1alpha1.Component{
+	p.Spec.Components = map[string]oecorev1.Component{
 		"engine": {Type: "postgresql", ParametersSchema: &common.ParametersSchema{OpenAPIV3Schema: engine}},
 	}
 	return p
@@ -128,14 +128,14 @@ func emptySchema() common.ParametersSchema {
 
 func TestRenderBackupClassWithPITRAndEmptyRestore(t *testing.T) {
 	pitr := documented("archiveTimeoutSeconds")
-	class := backupv1alpha1.BackupClass{}
+	class := backupv1.BackupClass{}
 	class.Name = "pg"
 	class.Spec.ParametersSchema = documented("type")
 	class.Spec.RestoreParametersSchema = emptySchema()
-	class.Spec.ProviderManaged = &backupv1alpha1.ProviderManagedSpec{PITRParametersSchema: &pitr}
+	class.Spec.ProviderManaged = &backupv1.ProviderManagedSpec{PITRParametersSchema: &pitr}
 
 	p := provider(documented("mode").OpenAPIV3Schema)
-	doc, err := render(p, []backupv1alpha1.BackupClass{class})
+	doc, err := render(p, []backupv1.BackupClass{class})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,8 +152,8 @@ func TestRenderBackupClassWithPITRAndEmptyRestore(t *testing.T) {
 func TestRenderTopologyWithEmptyParameters(t *testing.T) {
 	empty := emptySchema()
 	p := provider(documented("mode").OpenAPIV3Schema)
-	p.Spec.Topologies = map[string]corev1alpha1.Topology{
-		"cluster": {ParametersSchema: &empty, Components: map[string]corev1alpha1.TopologyComponent{"engine": {}}},
+	p.Spec.Topologies = map[string]oecorev1.Topology{
+		"cluster": {ParametersSchema: &empty, Components: map[string]oecorev1.TopologyComponent{"engine": {}}},
 	}
 	doc, err := render(p, nil)
 	if err != nil {

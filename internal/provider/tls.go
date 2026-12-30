@@ -29,7 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-postgresql/definition"
@@ -63,7 +63,7 @@ var certificateSecretKeys = []string{"tls.crt", "tls.key", caKey}
 var rootCASecretKeys = []string{"root.crt", "root.key"}
 
 // tlsParameters returns the instance's TLS parameters with defaults applied.
-func tlsParameters(instance *corev1alpha1.Instance) (definition.TLSParameters, error) {
+func tlsParameters(instance *oecorev1.Instance) (definition.TLSParameters, error) {
 	params := definition.Parameters{}
 	if raw := instance.Spec.Parameters; raw != nil && len(raw.Raw) > 0 {
 		if err := json.Unmarshal(raw.Raw, &params); err != nil {

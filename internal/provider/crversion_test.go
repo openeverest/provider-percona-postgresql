@@ -14,14 +14,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
-func crVersionContext(t *testing.T, maintenance *corev1alpha1.MaintenanceSpec, objs ...client.Object) *controller.Context {
+func crVersionContext(t *testing.T, maintenance *oecorev1.MaintenanceSpec, objs ...client.Object) *controller.Context {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, pgv2.AddToScheme(scheme))
 	require.NoError(t, appsv1.AddToScheme(scheme))
 
@@ -29,13 +29,13 @@ func crVersionContext(t *testing.T, maintenance *corev1alpha1.MaintenanceSpec, o
 	currentNamespace = func() (string, error) { return "everest-system", nil }
 	t.Cleanup(func() { currentNamespace = orig })
 
-	in := &corev1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-pg", Namespace: "db"},
-		Spec:       corev1alpha1.InstanceSpec{Maintenance: maintenance},
+		Spec:       oecorev1.InstanceSpec{Maintenance: maintenance},
 	}
-	provider := &corev1alpha1.Provider{
+	provider := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: "percona-postgresql"},
-		Spec:       corev1alpha1.ProviderSpec{Release: &corev1alpha1.Release{Version: "0.7.3"}},
+		Spec:       oecorev1.ProviderSpec{Release: &oecorev1.Release{Version: "0.7.3"}},
 	}
 	operator := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: "release-operator", Namespace: "everest-system"},
@@ -134,7 +134,7 @@ func TestConvergedCRVersion(t *testing.T) {
 		pending := c.GetPendingMaintenance()
 		require.Len(t, pending, 1)
 		assert.Equal(t, "upgrade-to-0.7.3", pending[0].ApprovalToken, "token names the provider release, not operator internals")
-		assert.Equal(t, corev1alpha1.MaintenanceRollingRestart, pending[0].Severity)
+		assert.Equal(t, oecorev1.MaintenanceRollingRestart, pending[0].Severity)
 		assert.Equal(t, "Apply the new operator compatibility version (causes a rolling restart)", pending[0].Description)
 	})
 
@@ -147,7 +147,7 @@ func TestConvergedCRVersion(t *testing.T) {
 		assert.Equal(t, "3.1.0", got, "the bump must not happen without approval")
 		pending := c.GetPendingMaintenance()
 		require.Len(t, pending, 1)
-		assert.Equal(t, corev1alpha1.MaintenanceDowntime, pending[0].Severity,
+		assert.Equal(t, oecorev1.MaintenanceDowntime, pending[0].Severity,
 			"restarting the only engine pod is the outage, not a blip with a standby to fail over to")
 		assert.Equal(t, "Apply the new operator compatibility version (causes downtime while the pods restart)", pending[0].Description)
 	})
@@ -161,14 +161,14 @@ func TestConvergedCRVersion(t *testing.T) {
 		assert.Equal(t, "3.1.0", got, "the bump must not happen without approval")
 		pending := c.GetPendingMaintenance()
 		require.Len(t, pending, 1)
-		assert.Equal(t, corev1alpha1.MaintenanceDowntime, pending[0].Severity,
+		assert.Equal(t, oecorev1.MaintenanceDowntime, pending[0].Severity,
 			"crVersion rolls PgBouncer too; its single replica restarting drops every connection routed through it")
 		assert.Equal(t, "Apply the new operator compatibility version (causes downtime while the pods restart)", pending[0].Description)
 	})
 
 	t.Run("tolerant instance converges hands-off", func(t *testing.T) {
 		c := crVersionContext(t,
-			&corev1alpha1.MaintenanceSpec{AutoApproveUpTo: corev1alpha1.MaintenanceRollingRestart},
+			&oecorev1.MaintenanceSpec{AutoApproveUpTo: oecorev1.MaintenanceRollingRestart},
 			existingCluster("3.1.0"))
 
 		got, err := convergedCRVersion(c)
@@ -180,7 +180,7 @@ func TestConvergedCRVersion(t *testing.T) {
 
 	t.Run("token approval converges a held cluster", func(t *testing.T) {
 		c := crVersionContext(t,
-			&corev1alpha1.MaintenanceSpec{Approved: "upgrade-to-0.7.3"},
+			&oecorev1.MaintenanceSpec{Approved: "upgrade-to-0.7.3"},
 			existingCluster("3.1.0"))
 
 		got, err := convergedCRVersion(c)

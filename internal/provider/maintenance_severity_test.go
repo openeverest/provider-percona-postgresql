@@ -3,7 +3,7 @@ package provider
 import (
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	"github.com/stretchr/testify/assert"
 )
@@ -27,13 +27,13 @@ func TestEngineRestartSeverity(t *testing.T) {
 	tests := []struct {
 		name    string
 		engine  *int32
-		wantSev corev1alpha1.MaintenanceSeverity
+		wantSev oecorev1.MaintenanceSeverity
 	}{
-		{name: "unset is treated as a single replica", engine: nil, wantSev: corev1alpha1.MaintenanceDowntime},
-		{name: "single replica has no failover target", engine: int32p(1), wantSev: corev1alpha1.MaintenanceDowntime},
-		{name: "zero replicas has no failover target", engine: int32p(0), wantSev: corev1alpha1.MaintenanceDowntime},
-		{name: "two replicas can fail over", engine: int32p(2), wantSev: corev1alpha1.MaintenanceRollingRestart},
-		{name: "three replicas can fail over", engine: int32p(3), wantSev: corev1alpha1.MaintenanceRollingRestart},
+		{name: "unset is treated as a single replica", engine: nil, wantSev: oecorev1.MaintenanceDowntime},
+		{name: "single replica has no failover target", engine: int32p(1), wantSev: oecorev1.MaintenanceDowntime},
+		{name: "zero replicas has no failover target", engine: int32p(0), wantSev: oecorev1.MaintenanceDowntime},
+		{name: "two replicas can fail over", engine: int32p(2), wantSev: oecorev1.MaintenanceRollingRestart},
+		{name: "three replicas can fail over", engine: int32p(3), wantSev: oecorev1.MaintenanceRollingRestart},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -50,11 +50,11 @@ func TestPgBouncerRestartSeverity(t *testing.T) {
 	tests := []struct {
 		name      string
 		pgbouncer *int32
-		wantSev   corev1alpha1.MaintenanceSeverity
+		wantSev   oecorev1.MaintenanceSeverity
 	}{
-		{name: "unset is treated as a single replica", pgbouncer: nil, wantSev: corev1alpha1.MaintenanceDowntime},
-		{name: "single replica has no failover target", pgbouncer: int32p(1), wantSev: corev1alpha1.MaintenanceDowntime},
-		{name: "two replicas can fail over", pgbouncer: int32p(2), wantSev: corev1alpha1.MaintenanceRollingRestart},
+		{name: "unset is treated as a single replica", pgbouncer: nil, wantSev: oecorev1.MaintenanceDowntime},
+		{name: "single replica has no failover target", pgbouncer: int32p(1), wantSev: oecorev1.MaintenanceDowntime},
+		{name: "two replicas can fail over", pgbouncer: int32p(2), wantSev: oecorev1.MaintenanceRollingRestart},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -71,19 +71,19 @@ func TestCrVersionSeverity(t *testing.T) {
 	t.Run("HA engine, HA PgBouncer: rolling restart", func(t *testing.T) {
 		t.Parallel()
 		got := crVersionSeverity(clusterWithReplicas(int32p(3), int32p(2)))
-		assert.Equal(t, corev1alpha1.MaintenanceRollingRestart, got)
+		assert.Equal(t, oecorev1.MaintenanceRollingRestart, got)
 	})
 
 	t.Run("single engine replica: downtime, regardless of PgBouncer", func(t *testing.T) {
 		t.Parallel()
 		got := crVersionSeverity(clusterWithReplicas(int32p(1), int32p(2)))
-		assert.Equal(t, corev1alpha1.MaintenanceDowntime, got)
+		assert.Equal(t, oecorev1.MaintenanceDowntime, got)
 	})
 
 	t.Run("single PgBouncer replica fronting an HA engine: downtime", func(t *testing.T) {
 		t.Parallel()
 		got := crVersionSeverity(clusterWithReplicas(int32p(3), int32p(1)))
-		assert.Equal(t, corev1alpha1.MaintenanceDowntime, got)
+		assert.Equal(t, oecorev1.MaintenanceDowntime, got)
 	})
 
 	t.Run("PgBouncer disabled (zero replicas) does not force downtime on its own", func(t *testing.T) {
@@ -92,6 +92,6 @@ func TestCrVersionSeverity(t *testing.T) {
 		// pgBouncerEnabled), so there is nothing to fail over and nothing to
 		// restart; the engine's own replica count still governs.
 		got := crVersionSeverity(clusterWithReplicas(int32p(3), int32p(0)))
-		assert.Equal(t, corev1alpha1.MaintenanceRollingRestart, got)
+		assert.Equal(t, oecorev1.MaintenanceRollingRestart, got)
 	})
 }

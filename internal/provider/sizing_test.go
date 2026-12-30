@@ -23,7 +23,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
 )
@@ -60,9 +60,9 @@ func assertResources(t *testing.T, want, got corev1.ResourceRequirements) {
 }
 
 // sizedInstance is an Instance with the given engine and proxy components.
-func sizedInstance(engine, proxy corev1alpha1.ComponentSpec) *corev1alpha1.Instance {
-	return &corev1alpha1.Instance{Spec: corev1alpha1.InstanceSpec{
-		Components: map[string]corev1alpha1.ComponentSpec{
+func sizedInstance(engine, proxy oecorev1.ComponentSpec) *oecorev1.Instance {
+	return &oecorev1.Instance{Spec: oecorev1.InstanceSpec{
+		Components: map[string]oecorev1.ComponentSpec{
 			common.ComponentEngine: engine,
 			common.ComponentProxy:  proxy,
 		},
@@ -77,21 +77,21 @@ func TestComponentReplicas(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		instance *corev1alpha1.Instance
+		instance *oecorev1.Instance
 		wantEng  int32
 		wantProx int32
 	}{
 		{
 			name:     "unset replicas get the defaults",
-			instance: sizedInstance(corev1alpha1.ComponentSpec{}, corev1alpha1.ComponentSpec{}),
+			instance: sizedInstance(oecorev1.ComponentSpec{}, oecorev1.ComponentSpec{}),
 			wantEng:  2,
 			wantProx: 2,
 		},
 		{
 			name: "set replicas are kept",
 			instance: sizedInstance(
-				corev1alpha1.ComponentSpec{Replicas: new(int32(5))},
-				corev1alpha1.ComponentSpec{Replicas: new(int32(0))},
+				oecorev1.ComponentSpec{Replicas: new(int32(5))},
+				oecorev1.ComponentSpec{Replicas: new(int32(0))},
 			),
 			wantEng:  5,
 			wantProx: 0,
@@ -111,7 +111,7 @@ func TestComponentReplicas(t *testing.T) {
 
 	t.Run("a missing component has no replicas", func(t *testing.T) {
 		t.Parallel()
-		in := &corev1alpha1.Instance{}
+		in := &oecorev1.Instance{}
 		_, ok := componentReplicas(in, common.ComponentEngine)
 		assert.False(t, ok)
 	})
@@ -124,10 +124,10 @@ func TestComponentReplicas(t *testing.T) {
 func TestApplyEngineSizing(t *testing.T) {
 	t.Parallel()
 
-	size10 := &corev1alpha1.Storage{Size: resource.MustParse("10Gi")}
+	size10 := &oecorev1.Storage{Size: resource.MustParse("10Gi")}
 	tests := []struct {
 		name          string
-		engine        corev1alpha1.ComponentSpec
+		engine        oecorev1.ComponentSpec
 		wantReplicas  int32
 		wantResources corev1.ResourceRequirements
 		wantStorage   string
@@ -135,21 +135,21 @@ func TestApplyEngineSizing(t *testing.T) {
 	}{
 		{
 			name:          "no resources means no requests or limits",
-			engine:        corev1alpha1.ComponentSpec{Storage: size10},
+			engine:        oecorev1.ComponentSpec{Storage: size10},
 			wantReplicas:  2,
 			wantResources: corev1.ResourceRequirements{},
 			wantStorage:   "10Gi",
 		},
 		{
 			name:          "resources {} is the same as absent",
-			engine:        corev1alpha1.ComponentSpec{Storage: size10, Resources: &corev1.ResourceRequirements{}},
+			engine:        oecorev1.ComponentSpec{Storage: size10, Resources: &corev1.ResourceRequirements{}},
 			wantReplicas:  2,
 			wantResources: corev1.ResourceRequirements{},
 			wantStorage:   "10Gi",
 		},
 		{
 			name: "on a new cluster, a request left unset is set to its limit",
-			engine: corev1alpha1.ComponentSpec{Storage: size10, Resources: &corev1.ResourceRequirements{
+			engine: oecorev1.ComponentSpec{Storage: size10, Resources: &corev1.ResourceRequirements{
 				Limits: cpuMemory("", "4Gi"),
 			}},
 			wantReplicas: 2,
@@ -161,7 +161,7 @@ func TestApplyEngineSizing(t *testing.T) {
 		},
 		{
 			name: "set requests are kept",
-			engine: corev1alpha1.ComponentSpec{Storage: size10, Resources: &corev1.ResourceRequirements{
+			engine: oecorev1.ComponentSpec{Storage: size10, Resources: &corev1.ResourceRequirements{
 				Limits:   cpuMemory("2", "4Gi"),
 				Requests: cpuMemory("500m", ""),
 			}},
@@ -174,9 +174,9 @@ func TestApplyEngineSizing(t *testing.T) {
 		},
 		{
 			name: "set storage is kept",
-			engine: corev1alpha1.ComponentSpec{
+			engine: oecorev1.ComponentSpec{
 				Replicas: new(int32(3)),
-				Storage:  &corev1alpha1.Storage{Size: resource.MustParse("10Gi"), StorageClass: new("fast")},
+				Storage:  &oecorev1.Storage{Size: resource.MustParse("10Gi"), StorageClass: new("fast")},
 			},
 			wantReplicas: 3,
 			wantStorage:  "10Gi",
@@ -189,7 +189,7 @@ func TestApplyEngineSizing(t *testing.T) {
 		},
 		{
 			name:         "legacy: storage {} keeps the legacy size",
-			engine:       corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{StorageClass: new("fast")}},
+			engine:       oecorev1.ComponentSpec{Storage: &oecorev1.Storage{StorageClass: new("fast")}},
 			wantReplicas: 2,
 			wantStorage:  "7Gi",
 			wantClass:    new("fast"),
@@ -198,7 +198,7 @@ func TestApplyEngineSizing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			replicas, ok := componentReplicas(sizedInstance(tt.engine, corev1alpha1.ComponentSpec{}), common.ComponentEngine)
+			replicas, ok := componentReplicas(sizedInstance(tt.engine, oecorev1.ComponentSpec{}), common.ComponentEngine)
 			require.True(t, ok)
 
 			spec := defaultSpec()
@@ -256,7 +256,7 @@ func TestApplyProxySizing(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		proxy         corev1alpha1.ComponentSpec
+		proxy         oecorev1.ComponentSpec
 		wantReplicas  int32
 		wantResources corev1.ResourceRequirements
 	}{
@@ -267,13 +267,13 @@ func TestApplyProxySizing(t *testing.T) {
 		},
 		{
 			name:          "resources {} is the same as absent",
-			proxy:         corev1alpha1.ComponentSpec{Resources: &corev1.ResourceRequirements{}},
+			proxy:         oecorev1.ComponentSpec{Resources: &corev1.ResourceRequirements{}},
 			wantReplicas:  2,
 			wantResources: corev1.ResourceRequirements{},
 		},
 		{
 			name: "set values are kept",
-			proxy: corev1alpha1.ComponentSpec{
+			proxy: oecorev1.ComponentSpec{
 				Replicas:  new(int32(0)),
 				Resources: &corev1.ResourceRequirements{Limits: cpuMemory("1", "")},
 			},
@@ -287,7 +287,7 @@ func TestApplyProxySizing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			replicas, ok := componentReplicas(sizedInstance(corev1alpha1.ComponentSpec{}, tt.proxy), common.ComponentProxy)
+			replicas, ok := componentReplicas(sizedInstance(oecorev1.ComponentSpec{}, tt.proxy), common.ComponentProxy)
 			require.True(t, ok)
 
 			spec := defaultSpec()

@@ -8,7 +8,7 @@ status:
   # Chainsaw matches arrays by length; PG operator reports many conditions.
   (conditions[?type == 'ReadyForBackup'] | [0].status): "True"
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pg-src

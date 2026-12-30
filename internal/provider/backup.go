@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-postgresql/definition/backupclasses/pg"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
@@ -41,7 +41,7 @@ var _ controller.RestoreWatcher = (*Provider)(nil)
 // SyncBackup creates or updates the operator's backup resource, sets a controller
 // reference from the Backup CR to enable owner-based watches, and maps operator
 // status to OpenEverest states.
-func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Backup) (controller.BackupExecutionStatus, error) {
+func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1.Backup) (controller.BackupExecutionStatus, error) {
 	l := log.FromContext(c.Context())
 	l.Info("Syncing backup", "name", backup.Name)
 
@@ -83,7 +83,7 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Back
 
 		if !managedByRuntime {
 			return controller.BackupExecutionStatus{
-				State:             backupv1alpha1.BackupStatePending,
+				State:             backupv1.BackupStatePending,
 				Message:           "Waiting for operator scheduled backup",
 				OperatorBackupRef: opRef,
 			}, nil
@@ -92,7 +92,7 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Back
 		backupParams, paramsErr := parseBackupParameters(backup.Spec.Parameters)
 		if paramsErr != nil {
 			return controller.BackupExecutionStatus{
-				State:             backupv1alpha1.BackupStateFailed,
+				State:             backupv1.BackupStateFailed,
 				Message:           fmt.Sprintf("spec.parameters: %v", paramsErr),
 				OperatorBackupRef: opRef,
 			}, nil
@@ -102,7 +102,7 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Back
 		if err := c.Client().Get(c.Context(), client.ObjectKey{Namespace: backup.Namespace, Name: backup.Spec.Origin.InstanceRef.Name}, pgCluster); err != nil {
 			if apierrors.IsNotFound(err) {
 				return controller.BackupExecutionStatus{
-					State:             backupv1alpha1.BackupStateFailed,
+					State:             backupv1.BackupStateFailed,
 					Message:           fmt.Sprintf("PerconaPGCluster %q not found", backup.Spec.Origin.InstanceRef.Name),
 					OperatorBackupRef: opRef,
 				}, nil
@@ -118,20 +118,20 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Back
 		if !found {
 			if registered, err := autoRegisterStorage(c, backup.Spec.StorageRef.Name); err != nil {
 				return controller.BackupExecutionStatus{
-					State:             backupv1alpha1.BackupStateFailed,
+					State:             backupv1.BackupStateFailed,
 					Message:           fmt.Sprintf("Failed to auto-register storage %q: %v", backup.Spec.StorageRef.Name, err),
 					OperatorBackupRef: opRef,
 				}, nil
 			} else if !registered {
 				return controller.BackupExecutionStatus{
-					State:             backupv1alpha1.BackupStatePending,
+					State:             backupv1.BackupStatePending,
 					Message:           fmt.Sprintf("Waiting for storage %q to be configured on the instance", backup.Spec.StorageRef.Name),
 					OperatorBackupRef: opRef,
 				}, nil
 			}
 			// Storage was registered — requeue to let the next Sync configure the repo.
 			return controller.BackupExecutionStatus{
-				State:             backupv1alpha1.BackupStatePending,
+				State:             backupv1.BackupStatePending,
 				Message:           fmt.Sprintf("Storage %q registered on the instance, waiting for repo configuration", backup.Spec.StorageRef.Name),
 				OperatorBackupRef: opRef,
 			}, nil
@@ -139,7 +139,7 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Back
 
 		if !pgCluster.Spec.Backups.IsEnabled() || len(pgCluster.Spec.Backups.PGBackRest.Repos) == 0 {
 			return controller.BackupExecutionStatus{
-				State:             backupv1alpha1.BackupStatePending,
+				State:             backupv1.BackupStatePending,
 				Message:           "Waiting for backup repos to be configured on the cluster",
 				OperatorBackupRef: opRef,
 			}, nil
@@ -147,7 +147,7 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Back
 
 		if !hasRepo(pgCluster, repoName) {
 			return controller.BackupExecutionStatus{
-				State:             backupv1alpha1.BackupStatePending,
+				State:             backupv1.BackupStatePending,
 				Message:           fmt.Sprintf("Waiting for repo %q to be configured on the cluster", repoName),
 				OperatorBackupRef: opRef,
 			}, nil
@@ -156,7 +156,7 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Back
 		// The repo it has now is dropped once it moved, with the backup.
 		if awaitsRepoSlot(pgCluster, backup.Spec.StorageRef.Name) {
 			return controller.BackupExecutionStatus{
-				State:             backupv1alpha1.BackupStatePending,
+				State:             backupv1.BackupStatePending,
 				Message:           fmt.Sprintf("Waiting for storage %q to move to another repo", backup.Spec.StorageRef.Name),
 				OperatorBackupRef: opRef,
 			}, nil
@@ -169,7 +169,7 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Back
 		// completes almost always results in a failure.
 		if pgCluster.Status.State == pgv2.AppStateInit {
 			return controller.BackupExecutionStatus{
-				State:             backupv1alpha1.BackupStatePending,
+				State:             backupv1.BackupStatePending,
 				Message:           "Waiting for the cluster to finish initializing",
 				OperatorBackupRef: opRef,
 			}, nil
@@ -177,7 +177,7 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Back
 
 		if !isStanzaCreated(pgCluster, repoName) {
 			return controller.BackupExecutionStatus{
-				State:             backupv1alpha1.BackupStatePending,
+				State:             backupv1.BackupStatePending,
 				Message:           fmt.Sprintf("Waiting for stanza to be created for repo %q", repoName),
 				OperatorBackupRef: opRef,
 			}, nil
@@ -244,19 +244,19 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Back
 
 	switch opBackup.Status.State {
 	case pgv2.BackupFailed:
-		exec.State = backupv1alpha1.BackupStateFailed
+		exec.State = backupv1.BackupStateFailed
 		if opBackup.Status.Error != "" {
 			exec.Message = opBackup.Status.Error
 		}
 	case pgv2.BackupSucceeded:
-		exec.State = backupv1alpha1.BackupStateSucceeded
+		exec.State = backupv1.BackupStateSucceeded
 		exec.CompletedAt = opBackup.Status.CompletedAt
 		exec.Message = "Backup completed"
 	case pgv2.BackupRunning, pgv2.BackupStarting:
-		exec.State = backupv1alpha1.BackupStateRunning
+		exec.State = backupv1.BackupStateRunning
 		exec.Message = "Backup is running"
 	default:
-		exec.State = backupv1alpha1.BackupStatePending
+		exec.State = backupv1.BackupStatePending
 		exec.Message = "Backup is pending"
 	}
 
@@ -266,7 +266,7 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Back
 // SyncRestore resolves the source Backup CR, creates or updates the operator's
 // restore resource with a controller reference, and maps operator status to
 // OpenEverest states.
-func (p *Provider) SyncRestore(c *controller.Context, restore *backupv1alpha1.Restore) (controller.RestoreExecutionStatus, error) {
+func (p *Provider) SyncRestore(c *controller.Context, restore *backupv1.Restore) (controller.RestoreExecutionStatus, error) {
 	l := log.FromContext(c.Context())
 	l.Info("Syncing restore", "name", restore.Name)
 
@@ -300,7 +300,7 @@ func (p *Provider) SyncRestore(c *controller.Context, restore *backupv1alpha1.Re
 
 	if err := validateRestoreParameters(restore.Spec.Parameters); err != nil {
 		return controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            fmt.Sprintf("spec.parameters: %v", err),
 			OperatorRestoreRef: opRef,
 		}, nil
@@ -364,16 +364,16 @@ func (p *Provider) SyncRestore(c *controller.Context, restore *backupv1alpha1.Re
 
 	switch opRestore.Status.State {
 	case pgv2.RestoreFailed:
-		out.State = backupv1alpha1.RestoreStateFailed
+		out.State = backupv1.RestoreStateFailed
 	case pgv2.RestoreSucceeded:
-		out.State = backupv1alpha1.RestoreStateSucceeded
+		out.State = backupv1.RestoreStateSucceeded
 		out.CompletedAt = opRestore.Status.CompletedAt
 		out.Message = "Restore completed"
 	case pgv2.RestoreStarting, pgv2.RestoreRunning:
-		out.State = backupv1alpha1.RestoreStateRunning
+		out.State = backupv1.RestoreStateRunning
 		out.Message = "Restore is running"
 	default:
-		out.State = backupv1alpha1.RestoreStatePending
+		out.State = backupv1.RestoreStatePending
 		out.Message = "Restore is pending"
 	}
 
@@ -384,7 +384,7 @@ func (p *Provider) SyncRestore(c *controller.Context, restore *backupv1alpha1.Re
 // set label for the restore from the source operator backup.
 func resolveRestoreRepoName(
 	c *controller.Context,
-	restore *backupv1alpha1.Restore,
+	restore *backupv1.Restore,
 	opBackupName string,
 	opRef *apicommon.TypedObjectRef,
 ) (*string, string, *controller.RestoreExecutionStatus, error) {
@@ -392,7 +392,7 @@ func resolveRestoreRepoName(
 	if err := c.Client().Get(c.Context(), client.ObjectKey{Namespace: restore.Namespace, Name: opBackupName}, opBackup); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, "", &controller.RestoreExecutionStatus{
-				State:              backupv1alpha1.RestoreStatePending,
+				State:              backupv1.RestoreStatePending,
 				Message:            "Waiting for operator backup",
 				OperatorRestoreRef: opRef,
 			}, nil
@@ -406,14 +406,14 @@ func resolveRestoreRepoName(
 			message = opBackup.Status.Error
 		}
 		return nil, "", &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            message,
 			OperatorRestoreRef: opRef,
 		}, nil
 	}
 	if opBackup.Status.State != pgv2.BackupSucceeded {
 		return nil, "", &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStatePending,
+			State:              backupv1.RestoreStatePending,
 			Message:            "Waiting for operator backup to complete",
 			OperatorRestoreRef: opRef,
 		}, nil
@@ -428,9 +428,9 @@ func resolveRestoreRepoName(
 // Every Restore is synced again when the provider restarts. One that was refused
 // before anything ran would otherwise run once its source becomes usable, and
 // roll back data written since.
-func finishedRestoreStatus(c *controller.Context, restore *backupv1alpha1.Restore) (*controller.RestoreExecutionStatus, error) {
+func finishedRestoreStatus(c *controller.Context, restore *backupv1.Restore) (*controller.RestoreExecutionStatus, error) {
 	switch restore.Status.State {
-	case backupv1alpha1.RestoreStateSucceeded, backupv1alpha1.RestoreStateFailed:
+	case backupv1.RestoreStateSucceeded, backupv1.RestoreStateFailed:
 	default:
 		return nil, nil
 	}
@@ -456,17 +456,17 @@ func finishedRestoreStatus(c *controller.Context, restore *backupv1alpha1.Restor
 // all) and the caller should surface that status verbatim.
 func resolveRestoreSource(
 	c *controller.Context,
-	restore *backupv1alpha1.Restore,
+	restore *backupv1.Restore,
 	opRef *apicommon.TypedObjectRef,
 ) (*string, []string, *controller.RestoreExecutionStatus, error) {
 	switch restore.Spec.DataSource.Type {
-	case backupv1alpha1.DataSourceTypeBackup:
+	case backupv1.DataSourceTypeBackup:
 		return resolveBackupSource(c, restore, opRef)
-	case backupv1alpha1.DataSourceTypePointInTime:
+	case backupv1.DataSourceTypePointInTime:
 		return resolvePointInTimeSource(c, restore, opRef)
 	default:
 		return nil, nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            fmt.Sprintf("Unsupported dataSource type %q", restore.Spec.DataSource.Type),
 			OperatorRestoreRef: opRef,
 		}, nil
@@ -479,23 +479,23 @@ func resolveRestoreSource(
 // point-in-time.
 func resolveBackupSource(
 	c *controller.Context,
-	restore *backupv1alpha1.Restore,
+	restore *backupv1.Restore,
 	opRef *apicommon.TypedObjectRef,
 ) (*string, []string, *controller.RestoreExecutionStatus, error) {
 	ref := restore.Spec.DataSource.Backup
 	if ref == nil || ref.BackupRef.Name == "" {
 		return nil, nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            "Restore dataSource.backup.backupRef is required",
 			OperatorRestoreRef: opRef,
 		}, nil
 	}
 
-	sourceBackup := &backupv1alpha1.Backup{}
+	sourceBackup := &backupv1.Backup{}
 	if err := c.Client().Get(c.Context(), client.ObjectKey{Namespace: restore.Namespace, Name: ref.BackupRef.Name}, sourceBackup); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, nil, &controller.RestoreExecutionStatus{
-				State:              backupv1alpha1.RestoreStatePending,
+				State:              backupv1.RestoreStatePending,
 				Message:            "Waiting for source Backup",
 				OperatorRestoreRef: opRef,
 			}, nil
@@ -503,9 +503,9 @@ func resolveBackupSource(
 		return nil, nil, nil, fmt.Errorf("get source Backup %q: %w", ref.BackupRef.Name, err)
 	}
 
-	if sourceBackup.Status.State == backupv1alpha1.BackupStateFailed {
+	if sourceBackup.Status.State == backupv1.BackupStateFailed {
 		return nil, nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            "Source Backup failed; cannot restore",
 			OperatorRestoreRef: opRef,
 		}, nil
@@ -513,7 +513,7 @@ func resolveBackupSource(
 
 	// An External Backup has no operator backup to resolve a repo from; its
 	// data already sits in a BackupStorage at a known path.
-	if sourceBackup.Spec.Origin.Type == backupv1alpha1.BackupOriginTypeExternal {
+	if sourceBackup.Spec.Origin.Type == backupv1.BackupOriginTypeExternal {
 		if isSeedingRestore(c, restore) {
 			// A brand new Instance is seeded directly through
 			// spec.dataSource at cluster creation (buildExternalDataSourceBootstrap),
@@ -559,7 +559,7 @@ func resolveBackupSource(
 	// on its own cluster.
 	if sourceBackup.Spec.Origin.InstanceRef.Name != restore.Spec.InstanceRef.Name && !isSeedingRestore(c, restore) {
 		return nil, nil, &controller.RestoreExecutionStatus{
-			State: backupv1alpha1.RestoreStateFailed,
+			State: backupv1.RestoreStateFailed,
 			Message: fmt.Sprintf(
 				"Restore from Backup %q onto Instance %q is not supported; the Backup belongs to Instance %q",
 				sourceBackup.Name, restore.Spec.InstanceRef.Name, sourceBackup.Spec.Origin.InstanceRef.Name,
@@ -578,12 +578,12 @@ func resolveBackupSource(
 // encoding).
 func resolveExternalSource(
 	c *controller.Context,
-	sourceBackup *backupv1alpha1.Backup,
-) (bs *backupv1alpha1.BackupStorage, repoPath, label string, pending *controller.RestoreExecutionStatus, err error) {
+	sourceBackup *backupv1.Backup,
+) (bs *backupv1.BackupStorage, repoPath, label string, pending *controller.RestoreExecutionStatus, err error) {
 	external := sourceBackup.Spec.Origin.External
 	if external == nil || external.Path == "" {
 		return nil, "", "", &controller.RestoreExecutionStatus{
-			State:   backupv1alpha1.RestoreStateFailed,
+			State:   backupv1.RestoreStateFailed,
 			Message: "External source Backup is missing origin.external.path",
 		}, nil
 	}
@@ -592,7 +592,7 @@ func resolveExternalSource(
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, "", "", &controller.RestoreExecutionStatus{
-				State:   backupv1alpha1.RestoreStatePending,
+				State:   backupv1.RestoreStatePending,
 				Message: fmt.Sprintf("Waiting for BackupStorage %q", sourceBackup.Spec.StorageRef.Name),
 			}, nil
 		}
@@ -627,7 +627,7 @@ func resolveExternalSource(
 // point the restore never produces a PerconaPGRestore of its own.
 func resolveExternalBackupSource(
 	c *controller.Context,
-	sourceBackup *backupv1alpha1.Backup,
+	sourceBackup *backupv1.Backup,
 	opRef *apicommon.TypedObjectRef,
 ) (*string, []string, *controller.RestoreExecutionStatus, error) {
 	bs, repoPath, label, pending, err := resolveExternalSource(c, sourceBackup)
@@ -663,7 +663,7 @@ func resolveExternalBackupSource(
 // builds and embeds elsewhere (spec.dataSource), never registered here.
 func ensureExternalBackupRepo(
 	c *controller.Context,
-	bs *backupv1alpha1.BackupStorage,
+	bs *backupv1.BackupStorage,
 	repoPath string,
 ) (string, *controller.RestoreExecutionStatus, error) {
 	live := &pgv2.PerconaPGCluster{}
@@ -696,7 +696,7 @@ func ensureExternalBackupRepo(
 	}
 	if repoName == "" {
 		return "", &controller.RestoreExecutionStatus{
-			State: backupv1alpha1.RestoreStateFailed,
+			State: backupv1.RestoreStateFailed,
 			Message: "No free pgBackRest repo slot (repo1..repo4) is available to restore from the " +
 				"external backup; free one by removing a backup storage from the instance",
 		}, nil
@@ -705,7 +705,7 @@ func ensureExternalBackupRepo(
 	r, berr := buildPGBackRestS3Repo(c, bs, repoName, repoPath, pgBackRestCredentialSecretName(c.Name(), repoName))
 	if berr != nil {
 		return "", &controller.RestoreExecutionStatus{
-			State:   backupv1alpha1.RestoreStateFailed,
+			State:   backupv1.RestoreStateFailed,
 			Message: fmt.Sprintf("backup storage %q cannot be used: %v", bs.Name, berr),
 		}, nil
 	}
@@ -735,22 +735,22 @@ func ensureExternalBackupRepo(
 // maps to the pgBackRest repo the WAL is archived to.
 func resolvePointInTimeSource(
 	c *controller.Context,
-	restore *backupv1alpha1.Restore,
+	restore *backupv1.Restore,
 	opRef *apicommon.TypedObjectRef,
 ) (*string, []string, *controller.RestoreExecutionStatus, error) {
 	pitr := restore.Spec.DataSource.PointInTime
 	if pitr == nil {
 		return nil, nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            "Restore dataSource.pointInTime is required when type is \"PointInTime\"",
 			OperatorRestoreRef: opRef,
 		}, nil
 	}
 	// A schema rule already enforces this; repeated for paths that bypass
 	// admission.
-	if pitr.RecoveryTarget == backupv1alpha1.RecoveryTargetDate && pitr.Date == nil {
+	if pitr.RecoveryTarget == backupv1.RecoveryTargetDate && pitr.Date == nil {
 		return nil, nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            "Restore dataSource.pointInTime.date is required when recoveryTarget is \"Date\"",
 			OperatorRestoreRef: opRef,
 		}, nil
@@ -762,7 +762,7 @@ func resolvePointInTimeSource(
 	foreign := pitr.Source.InstanceRef != nil && pitr.Source.InstanceRef.Name != restore.Spec.InstanceRef.Name
 	if foreign && !isSeedingRestore(c, restore) {
 		return nil, nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            "This provider only supports point-in-time recovery of the target Instance's own stream",
 			OperatorRestoreRef: opRef,
 		}, nil
@@ -778,7 +778,7 @@ func resolvePointInTimeSource(
 	if err := c.Client().Get(c.Context(), client.ObjectKey{Namespace: restore.Namespace, Name: clusterName}, pgCluster); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, nil, &controller.RestoreExecutionStatus{
-				State:              backupv1alpha1.RestoreStatePending,
+				State:              backupv1.RestoreStatePending,
 				Message:            fmt.Sprintf("Waiting for PerconaPGCluster %q", clusterName),
 				OperatorRestoreRef: opRef,
 			}, nil
@@ -797,7 +797,7 @@ func resolvePointInTimeSource(
 	}
 	if !found || !hasRepo(pgCluster, repoName) {
 		return nil, nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStatePending,
+			State:              backupv1.RestoreStatePending,
 			Message:            fmt.Sprintf("Waiting for storage %q to be configured on the instance", pitr.Source.StorageRef.Name),
 			OperatorRestoreRef: opRef,
 		}, nil
@@ -807,7 +807,7 @@ func resolvePointInTimeSource(
 	// timeline that branches off before the target. Recovery follows the
 	// newest timeline by default, so it would miss the commits made before
 	// the target and still report success. Refuse instead.
-	if pitr.RecoveryTarget == backupv1alpha1.RecoveryTargetDate && !isSeedingRestore(c, restore) {
+	if pitr.RecoveryTarget == backupv1.RecoveryTargetDate && !isSeedingRestore(c, restore) {
 		blocker, err := blockingInPlaceRestore(c, restore, pitr.Date.Time)
 		if err != nil {
 			return nil, nil, nil, err
@@ -816,14 +816,14 @@ func resolvePointInTimeSource(
 			target := pitr.Date.UTC().Format(time.RFC3339)
 			if blocker.Status.StartedAt == nil {
 				return nil, nil, &controller.RestoreExecutionStatus{
-					State: backupv1alpha1.RestoreStatePending,
+					State: backupv1.RestoreStatePending,
 					Message: fmt.Sprintf("Waiting for Restore %q to start or fail before a point-in-time recovery to %s",
 						blocker.Name, target),
 					OperatorRestoreRef: opRef,
 				}, nil
 			}
 			return nil, nil, &controller.RestoreExecutionStatus{
-				State: backupv1alpha1.RestoreStateFailed,
+				State: backupv1.RestoreStateFailed,
 				Message: fmt.Sprintf("Restore %q started at %s, after the target %s. "+
 					"A point-in-time recovery would follow its newer timeline and miss the data at the target",
 					blocker.Name, blocker.Status.StartedAt.UTC().Format(time.RFC3339), target),
@@ -836,7 +836,7 @@ func resolvePointInTimeSource(
 	// For "latest" no options are needed either -- the default recovery type
 	// replays the WAL stream to its end.
 	var options []string
-	if pitr.RecoveryTarget == backupv1alpha1.RecoveryTargetDate {
+	if pitr.RecoveryTarget == backupv1.RecoveryTargetDate {
 		// PostgreSQL interprets timezone-less timestamps as node-local time,
 		// so the offset is always emitted.
 		options = append(options,
@@ -866,9 +866,9 @@ func resolvePointInTimeSource(
 //   - X started after target: return X.
 func blockingInPlaceRestore(
 	c *controller.Context,
-	restore *backupv1alpha1.Restore,
+	restore *backupv1.Restore,
 	target time.Time,
-) (*backupv1alpha1.Restore, error) {
+) (*backupv1.Restore, error) {
 	restores, err := c.RestoresForInstance()
 	if err != nil {
 		return nil, fmt.Errorf("list restores for instance %q: %w", c.Name(), err)
@@ -918,7 +918,7 @@ func blockingInPlaceRestore(
 // When the policy is Delete (default), the finalizer is left in place so the
 // operator cleans up the data.
 // Return true only when fully deleted, false to requeue.
-func (p *Provider) CleanupBackup(c *controller.Context, backup *backupv1alpha1.Backup) (bool, error) {
+func (p *Provider) CleanupBackup(c *controller.Context, backup *backupv1.Backup) (bool, error) {
 	l := log.FromContext(c.Context())
 	l.Info("Cleaning up backup", "name", backup.Name, "deletionPolicy", backup.Spec.DeletionPolicy)
 
@@ -935,7 +935,7 @@ func (p *Provider) CleanupBackup(c *controller.Context, backup *backupv1alpha1.B
 
 	// When the user wants to retain backup data, strip the operator's
 	// delete-backup finalizer so it won't purge data from storage.
-	if backup.Spec.DeletionPolicy == backupv1alpha1.BackupDeletionPolicyRetain {
+	if backup.Spec.DeletionPolicy == backupv1.BackupDeletionPolicyRetain {
 		if controllerutil.RemoveFinalizer(opBackup, finalizerDeleteBackupData) {
 			if err := c.Client().Update(c.Context(), opBackup); err != nil {
 				return false, fmt.Errorf("remove delete-backup finalizer from PerconaPGBackup %q: %w", name, err)
@@ -954,7 +954,7 @@ func (p *Provider) CleanupBackup(c *controller.Context, backup *backupv1alpha1.B
 
 // CleanupRestore deletes the operator restore resource. Return true when fully
 // deleted, false to requeue.
-func (p *Provider) CleanupRestore(c *controller.Context, restore *backupv1alpha1.Restore) (bool, error) {
+func (p *Provider) CleanupRestore(c *controller.Context, restore *backupv1.Restore) (bool, error) {
 	l := log.FromContext(c.Context())
 	l.Info("Cleaning up restore", "name", restore.Name)
 
@@ -1047,7 +1047,7 @@ func isStanzaCreated(pgCluster *pgv2.PerconaPGCluster, repoName string) bool {
 // (e.g. "repo1"), so it's resolved through the same storage-to-repo mapping
 // (the repoSlotMapAnnotation on the PerconaPGCluster) used when the backup
 // was created before comparing.
-func immutableBackupSpecChangeMessage(c *controller.Context, opBackup *pgv2.PerconaPGBackup, backup *backupv1alpha1.Backup) string {
+func immutableBackupSpecChangeMessage(c *controller.Context, opBackup *pgv2.PerconaPGBackup, backup *backupv1.Backup) string {
 	if backup.Spec.Origin.InstanceRef.Name != opBackup.Spec.PGCluster {
 		return fmt.Sprintf(
 			"cannot change backup spec.origin.instanceRef.name after creation (requested %q, existing %q)",
@@ -1081,7 +1081,7 @@ const defaultBackupType = pg.PgBackupTypeFull
 // Instance it targets, so the Instance status tracks the restore's lifecycle.
 func enqueueRestoreInstance() func(ctx context.Context, obj client.Object) []reconcile.Request {
 	return func(_ context.Context, obj client.Object) []reconcile.Request {
-		r, ok := obj.(*backupv1alpha1.Restore)
+		r, ok := obj.(*backupv1.Restore)
 		if !ok || r.Spec.InstanceRef.Name == "" {
 			return nil
 		}

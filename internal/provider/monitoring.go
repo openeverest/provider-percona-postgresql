@@ -7,7 +7,7 @@ import (
 	"regexp"
 
 	pmm "github.com/openeverest/monitoring-pmm/api"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	corev1 "k8s.io/api/core/v1"
@@ -79,14 +79,14 @@ func applyPMM(c *controller.Context, cluster *pgv2.PerconaPGCluster) error {
 		spec, err := renderPMM(c, rb)
 		if _, ok := errors.AsType[renderFailedError](err); ok {
 			log.FromContext(c.Context()).Error(err, "PMM binding could not be rendered", "binding", rb.Binding.Name)
-			c.SetMonitoringBindingResult(rb.Binding.Name, monitoringv1alpha1.ReasonRenderFailed, err.Error())
+			c.SetMonitoringBindingResult(rb.Binding.Name, monitoringv1.ReasonRenderFailed, err.Error())
 			return nil
 		}
 		if err != nil {
 			return err
 		}
 		cluster.Spec.PMM = spec
-		c.SetMonitoringBindingResult(rb.Binding.Name, monitoringv1alpha1.ReasonAgentTLSNotVerified,
+		c.SetMonitoringBindingResult(rb.Binding.Name, monitoringv1.ReasonAgentTLSNotVerified,
 			"pmm-client does not verify the PMM server certificate, whatever the destination's tls says: the Percona operator runs it with PMM_AGENT_SERVER_INSECURE_TLS=1")
 		return nil
 	}

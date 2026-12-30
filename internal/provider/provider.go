@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-postgresql/definition/backupclasses"
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
@@ -95,7 +95,7 @@ func New() *Provider {
 			// Instance, so map them via spec.instanceRef; without this the
 			// Instance would keep reporting it until an unrelated event
 			// arrived.
-			controller.WatchExternal(&backupv1alpha1.Restore{},
+			controller.WatchExternal(&backupv1.Restore{},
 				handler.EnqueueRequestsFromMapFunc(enqueueRestoreInstance()),
 			),
 			// Watch the cluster's StatefulSets and PGBouncer Deployment: the
@@ -429,7 +429,7 @@ func postgresUserSecretName(cluster *pgv2.PerconaPGCluster) string {
 // legacySize is the volume size of an Instance that sets none, which only a
 // pre-GA Instance can do (see legacyEngineStorage).
 func applyEngineSizing(
-	set *pgv2.PGInstanceSetSpec, engine corev1alpha1.ComponentSpec, replicas int32,
+	set *pgv2.PGInstanceSetSpec, engine oecorev1.ComponentSpec, replicas int32,
 	existingRequests corev1.ResourceList, clusterExists bool, legacySize resource.Quantity,
 ) {
 	set.Replicas = &replicas
@@ -448,7 +448,7 @@ func applyEngineSizing(
 }
 
 // hasEngineStorageSize reports whether the engine sets its volume size.
-func hasEngineStorageSize(engine corev1alpha1.ComponentSpec) bool {
+func hasEngineStorageSize(engine oecorev1.ComponentSpec) bool {
 	return engine.Storage != nil && !engine.Storage.Size.IsZero()
 }
 
@@ -471,7 +471,7 @@ func legacyStorageSize(existing *pgv2.PerconaPGCluster) resource.Quantity {
 // component. As for the engine, absent resources and resources: {} both mean
 // no requests or limits.
 func applyProxySizing(
-	bouncer *pgv2.PGBouncerSpec, proxy corev1alpha1.ComponentSpec, replicas int32,
+	bouncer *pgv2.PGBouncerSpec, proxy oecorev1.ComponentSpec, replicas int32,
 	existingRequests corev1.ResourceList, clusterExists bool,
 ) {
 	bouncer.Replicas = &replicas
@@ -537,7 +537,7 @@ func existingPGBouncerRequests(live *pgv2.PerconaPGCluster) corev1.ResourceList 
 	return live.Spec.Proxy.PGBouncer.Resources.Requests
 }
 
-func applyServiceExpose(cluster *pgv2.PerconaPGCluster, engine, proxy corev1alpha1.ComponentSpec) {
+func applyServiceExpose(cluster *pgv2.PerconaPGCluster, engine, proxy oecorev1.ComponentSpec) {
 	if expose := buildServiceExpose(engine.Service); expose != nil {
 		cluster.Spec.Expose = expose
 	}
@@ -552,7 +552,7 @@ func applyServiceExpose(cluster *pgv2.PerconaPGCluster, engine, proxy corev1alph
 	}
 }
 
-func buildServiceExpose(svc *corev1alpha1.Service) *pgv2.ServiceExpose {
+func buildServiceExpose(svc *oecorev1.Service) *pgv2.ServiceExpose {
 	if svc == nil {
 		return nil
 	}

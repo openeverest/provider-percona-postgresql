@@ -19,9 +19,9 @@ import (
 	"errors"
 	"testing"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
@@ -51,11 +51,11 @@ const (
 
 // statusInstanceSpec is the spec of an Instance with three PostgreSQL
 // instances and one PGBouncer pod. Tests change what they are about.
-func statusInstanceSpec(changes ...func(*corev1alpha1.InstanceSpec)) corev1alpha1.InstanceSpec {
-	spec := corev1alpha1.InstanceSpec{
+func statusInstanceSpec(changes ...func(*oecorev1.InstanceSpec)) oecorev1.InstanceSpec {
+	spec := oecorev1.InstanceSpec{
 		ProviderRef: apicommon.ObjectRef{Name: common.ProviderName},
-		Components: map[string]corev1alpha1.ComponentSpec{
-			common.ComponentEngine: {Replicas: new(int32(3)), Storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")}},
+		Components: map[string]oecorev1.ComponentSpec{
+			common.ComponentEngine: {Replicas: new(int32(3)), Storage: &oecorev1.Storage{Size: resource.MustParse("10Gi")}},
 			common.ComponentProxy:  {Replicas: new(int32(1))},
 		},
 	}
@@ -68,18 +68,18 @@ func statusInstanceSpec(changes ...func(*corev1alpha1.InstanceSpec)) corev1alpha
 // statusContext builds a context for an Instance named my-pg with the given
 // spec, and seeds the Kubernetes cluster with objs, plus the user Secret the
 // connection details are read from.
-func statusContext(t *testing.T, spec corev1alpha1.InstanceSpec, funcs *interceptor.Funcs, objs ...client.Object) *controller.Context {
+func statusContext(t *testing.T, spec oecorev1.InstanceSpec, funcs *interceptor.Funcs, objs ...client.Object) *controller.Context {
 	t.Helper()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 	require.NoError(t, corev1.AddToScheme(scheme))
 	require.NoError(t, appsv1.AddToScheme(scheme))
 	require.NoError(t, discoveryv1.AddToScheme(scheme))
 	require.NoError(t, pgv2.AddToScheme(scheme))
 
-	in := &corev1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: statusTestName, Namespace: statusTestNamespace},
 		Spec:       spec,
 	}
@@ -98,8 +98,8 @@ func statusContext(t *testing.T, spec corev1alpha1.InstanceSpec, funcs *intercep
 	builder := fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(append(objs, in, user)...).
-		WithIndex(&backupv1alpha1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
-			return []string{obj.(*backupv1alpha1.Restore).Spec.InstanceRef.Name}
+		WithIndex(&backupv1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
+			return []string{obj.(*backupv1.Restore).Spec.InstanceRef.Name}
 		})
 	if funcs != nil {
 		builder = builder.WithInterceptorFuncs(*funcs)
@@ -269,11 +269,11 @@ func dataVolume(name, size string, conditions ...corev1.PersistentVolumeClaimCon
 	return pvc
 }
 
-func restoreInState(name string, state backupv1alpha1.RestoreState) *backupv1alpha1.Restore {
-	return &backupv1alpha1.Restore{
+func restoreInState(name string, state backupv1.RestoreState) *backupv1.Restore {
+	return &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: statusTestNamespace},
-		Spec:       backupv1alpha1.RestoreSpec{InstanceRef: apicommon.ObjectRef{Name: statusTestName}},
-		Status:     backupv1alpha1.RestoreStatus{State: state},
+		Spec:       backupv1.RestoreSpec{InstanceRef: apicommon.ObjectRef{Name: statusTestName}},
+		Status:     backupv1.RestoreStatus{State: state},
 	}
 }
 
@@ -320,16 +320,16 @@ func TestStatus(t *testing.T) {
 			return cl.List(ctx, list, opts...)
 		},
 	}
-	seeded := func(spec *corev1alpha1.InstanceSpec) {
-		spec.DataSource = &backupv1alpha1.DataSource{
-			Type:   backupv1alpha1.DataSourceTypeBackup,
-			Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "nightly"}},
+	seeded := func(spec *oecorev1.InstanceSpec) {
+		spec.DataSource = &backupv1.DataSource{
+			Type:   backupv1.DataSourceTypeBackup,
+			Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "nightly"}},
 		}
 	}
 
 	tests := []struct {
 		name string
-		spec []func(*corev1alpha1.InstanceSpec)
+		spec []func(*oecorev1.InstanceSpec)
 		// cluster is the PerconaPGCluster object; nil when it does not exist.
 		cluster *pgv2.PerconaPGCluster
 		// objs are the other objects in the Kubernetes cluster; nil stands
@@ -474,8 +474,8 @@ func TestStatus(t *testing.T) {
 		},
 		{
 			name: "without PGBouncer",
-			spec: []func(*corev1alpha1.InstanceSpec){func(spec *corev1alpha1.InstanceSpec) {
-				spec.Components[common.ComponentProxy] = corev1alpha1.ComponentSpec{Replicas: new(int32(0))}
+			spec: []func(*oecorev1.InstanceSpec){func(spec *oecorev1.InstanceSpec) {
+				spec.Components[common.ComponentProxy] = oecorev1.ComponentSpec{Replicas: new(int32(0))}
 			}},
 			cluster: readyCluster(func(cluster *pgv2.PerconaPGCluster) {
 				cluster.Spec.Proxy.PGBouncer.Replicas = new(int32(0))
@@ -538,7 +538,7 @@ func TestStatus(t *testing.T) {
 		{
 			name:            "a restore running",
 			cluster:         readyCluster(clusterState(pgv2.AppStateInit)),
-			objs:            append(rolledOut(), restoreInState("nightly-restore", backupv1alpha1.RestoreStateRunning)),
+			objs:            append(rolledOut(), restoreInState("nightly-restore", backupv1.RestoreStateRunning)),
 			message:         "Restore nightly-restore is running",
 			available:       controller.Unavailable,
 			availableReason: reasonRestoring,
@@ -548,7 +548,7 @@ func TestStatus(t *testing.T) {
 			name:    "a restore not started yet",
 			cluster: readyCluster(),
 			objs: append(rolledOut(),
-				restoreInState("b-restore", ""), restoreInState("a-restore", backupv1alpha1.RestoreStatePending)),
+				restoreInState("b-restore", ""), restoreInState("a-restore", backupv1.RestoreStatePending)),
 			message:         "Restore a-restore is running",
 			available:       controller.Unavailable,
 			availableReason: reasonRestoring,
@@ -558,16 +558,16 @@ func TestStatus(t *testing.T) {
 			name:    "restores that have ended",
 			cluster: readyCluster(),
 			objs: append(rolledOut(),
-				restoreInState("ok", backupv1alpha1.RestoreStateSucceeded), restoreInState("ko", backupv1alpha1.RestoreStateFailed)),
+				restoreInState("ok", backupv1.RestoreStateSucceeded), restoreInState("ko", backupv1.RestoreStateFailed)),
 			converged: true,
 			available: controller.Available,
 		},
 		{
 			// The runtime reports the seeding from the data source itself.
 			name:      "a new instance being seeded",
-			spec:      []func(*corev1alpha1.InstanceSpec){seeded},
+			spec:      []func(*oecorev1.InstanceSpec){seeded},
 			cluster:   readyCluster(),
-			objs:      append(rolledOut(), restoreInState(statusTestName+controller.DataSourceRestoreNameSuffix, backupv1alpha1.RestoreStateRunning)),
+			objs:      append(rolledOut(), restoreInState(statusTestName+controller.DataSourceRestoreNameSuffix, backupv1.RestoreStateRunning)),
 			converged: true,
 			available: controller.Available,
 		},
@@ -576,7 +576,7 @@ func TestStatus(t *testing.T) {
 			cluster: readyCluster(clusterState(pgv2.AppStateInit),
 				func(cluster *pgv2.PerconaPGCluster) { cluster.Status.Postgres.Ready = 0 },
 				clusterCondition(conditionPostgresDataInitialized, metav1.ConditionFalse, reasonPGBackRestRestoreFailed, "pgBackRest restore failed")),
-			objs:      append(without(rolledOut(), slice), restoreInState("nightly-restore", backupv1alpha1.RestoreStateFailed)),
+			objs:      append(without(rolledOut(), slice), restoreInState("nightly-restore", backupv1.RestoreStateFailed)),
 			message:   "Waiting for the PostgreSQL instances (0 of 3 ready)",
 			available: controller.Unavailable, availableReason: reasonNoPrimary,
 			problems: []controller.Problem{{
@@ -588,7 +588,7 @@ func TestStatus(t *testing.T) {
 			name: "a restore running after one that failed",
 			cluster: readyCluster(clusterState(pgv2.AppStateInit),
 				clusterCondition(conditionPostgresDataInitialized, metav1.ConditionFalse, reasonPGBackRestRestoreFailed, "pgBackRest restore failed")),
-			objs:            append(rolledOut(), restoreInState("retry", backupv1alpha1.RestoreStateRunning)),
+			objs:            append(rolledOut(), restoreInState("retry", backupv1.RestoreStateRunning)),
 			message:         "Restore retry is running",
 			available:       controller.Unavailable,
 			availableReason: reasonRestoring,
@@ -645,8 +645,8 @@ func TestStatus(t *testing.T) {
 			// Legacy path: an Instance stored before the size was required
 			// stays Ready, with no problem; Validate warns instead.
 			name: "an Instance with no storage size",
-			spec: []func(*corev1alpha1.InstanceSpec){func(spec *corev1alpha1.InstanceSpec) {
-				spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{Replicas: new(int32(3))}
+			spec: []func(*oecorev1.InstanceSpec){func(spec *oecorev1.InstanceSpec) {
+				spec.Components[common.ComponentEngine] = oecorev1.ComponentSpec{Replicas: new(int32(3))}
 			}},
 			cluster:   readyCluster(),
 			objs:      rolledOut(),
@@ -753,7 +753,7 @@ func TestStatusConnectionDetails(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		spec     []func(*corev1alpha1.InstanceSpec)
+		spec     []func(*oecorev1.InstanceSpec)
 		cluster  *pgv2.PerconaPGCluster
 		wantHost string
 		wantURI  string
@@ -766,8 +766,8 @@ func TestStatusConnectionDetails(t *testing.T) {
 		},
 		{
 			name: "directly without PGBouncer",
-			spec: []func(*corev1alpha1.InstanceSpec){func(spec *corev1alpha1.InstanceSpec) {
-				spec.Components[common.ComponentProxy] = corev1alpha1.ComponentSpec{Replicas: new(int32(0))}
+			spec: []func(*oecorev1.InstanceSpec){func(spec *oecorev1.InstanceSpec) {
+				spec.Components[common.ComponentProxy] = oecorev1.ComponentSpec{Replicas: new(int32(0))}
 			}},
 			cluster: readyCluster(func(cluster *pgv2.PerconaPGCluster) {
 				cluster.Spec.Proxy.PGBouncer.Replicas = new(int32(0))
@@ -976,7 +976,7 @@ func TestStatusDesiredReplicas(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		spec    []func(*corev1alpha1.InstanceSpec)
+		spec    []func(*oecorev1.InstanceSpec)
 		cluster *pgv2.PerconaPGCluster
 		want    []controller.ComponentReplicas
 	}{
@@ -990,8 +990,8 @@ func TestStatusDesiredReplicas(t *testing.T) {
 		},
 		{
 			name: "scaling from 3 to 5 instances",
-			spec: []func(*corev1alpha1.InstanceSpec){func(spec *corev1alpha1.InstanceSpec) {
-				spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{Replicas: new(int32(5))}
+			spec: []func(*oecorev1.InstanceSpec){func(spec *oecorev1.InstanceSpec) {
+				spec.Components[common.ComponentEngine] = oecorev1.ComponentSpec{Replicas: new(int32(5))}
 			}},
 			cluster: readyCluster(),
 			want: []controller.ComponentReplicas{
@@ -1001,8 +1001,8 @@ func TestStatusDesiredReplicas(t *testing.T) {
 		},
 		{
 			name: "without PGBouncer",
-			spec: []func(*corev1alpha1.InstanceSpec){func(spec *corev1alpha1.InstanceSpec) {
-				spec.Components[common.ComponentProxy] = corev1alpha1.ComponentSpec{Replicas: new(int32(0))}
+			spec: []func(*oecorev1.InstanceSpec){func(spec *oecorev1.InstanceSpec) {
+				spec.Components[common.ComponentProxy] = oecorev1.ComponentSpec{Replicas: new(int32(0))}
 			}},
 			cluster: readyCluster(),
 			want: []controller.ComponentReplicas{
@@ -1012,9 +1012,9 @@ func TestStatusDesiredReplicas(t *testing.T) {
 		},
 		{
 			name: "replicas left unset get the defaults",
-			spec: []func(*corev1alpha1.InstanceSpec){func(spec *corev1alpha1.InstanceSpec) {
-				spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{}
-				spec.Components[common.ComponentProxy] = corev1alpha1.ComponentSpec{}
+			spec: []func(*oecorev1.InstanceSpec){func(spec *oecorev1.InstanceSpec) {
+				spec.Components[common.ComponentEngine] = oecorev1.ComponentSpec{}
+				spec.Components[common.ComponentProxy] = oecorev1.ComponentSpec{}
 			}},
 			cluster: readyCluster(),
 			want: []controller.ComponentReplicas{

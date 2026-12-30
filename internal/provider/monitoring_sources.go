@@ -3,8 +3,8 @@ package provider
 import (
 	"fmt"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -20,12 +20,12 @@ var _ controller.MonitoringSourcesProvider = (*Provider)(nil)
 // the exporters run, one endpoint per component is published, selected by the
 // labels labelPods sets, once the operator reports a ready pod for that
 // component, so a rolling restart or scale keeps serving endpoints published.
-func (p *Provider) MonitoringSources(c *controller.Context) (*corev1alpha1.MonitoringSources, error) {
+func (p *Provider) MonitoringSources(c *controller.Context) (*oecorev1.MonitoringSources, error) {
 	cluster, err := getLiveCluster(c)
 	if err != nil {
 		return nil, err
 	}
-	s := &corev1alpha1.MonitoringSources{}
+	s := &oecorev1.MonitoringSources{}
 	if hasPostgresExporter(cluster) && cluster.Status.Postgres.Ready > 0 {
 		s.Metrics = append(s.Metrics, metricsEndpoint(c, common.ComponentEngine, componentTypePostgreSQL))
 	}
@@ -56,7 +56,7 @@ func (p *Provider) MonitoringSources(c *controller.Context) (*corev1alpha1.Monit
 func monitoringConnectionSources(
 	c *controller.Context,
 	cluster *pgv2.PerconaPGCluster,
-) ([]corev1alpha1.MonitoringCredential, []corev1alpha1.ConnectionEndpoint, error) {
+) ([]oecorev1.MonitoringCredential, []oecorev1.ConnectionEndpoint, error) {
 	tls, err := tlsParameters(c.Instance())
 	if err != nil {
 		return nil, nil, err
@@ -65,11 +65,11 @@ func monitoringConnectionSources(
 	if cluster.Spec.Port != nil {
 		port = *cluster.Spec.Port
 	}
-	return []corev1alpha1.MonitoringCredential{{
-			Profile:   corev1alpha1.CredentialProfileMonitor,
-			SecretRef: commonv1alpha1.SecretRef{Name: monitorSecretName(c.Name())},
+	return []oecorev1.MonitoringCredential{{
+			Profile:   oecorev1.CredentialProfileMonitor,
+			SecretRef: commonv1.SecretRef{Name: monitorSecretName(c.Name())},
 		}},
-		[]corev1alpha1.ConnectionEndpoint{{
+		[]oecorev1.ConnectionEndpoint{{
 			Component: common.ComponentEngine,
 			PodSelector: map[string]string{
 				controller.InstanceLabel:  c.Name(),
@@ -77,15 +77,15 @@ func monitoringConnectionSources(
 			},
 			Container: containerDatabase,
 			Port:      intstr.FromInt32(port),
-			TLS: &corev1alpha1.ConnectionTLS{
+			TLS: &oecorev1.ConnectionTLS{
 				Mode: connectionTLSMode(tls.Mode),
-				CA: &commonv1alpha1.CABundleSource{SecretKeyRef: &commonv1alpha1.SecretKeyRef{
+				CA: &commonv1.CABundleSource{SecretKeyRef: &commonv1.SecretKeyRef{
 					Name: clientCertificateSecretName(c, tls),
 					Key:  caKey,
 				}},
 			},
-			Auth: &corev1alpha1.MetricsEndpointAuth{
-				CredentialProfile: corev1alpha1.CredentialProfileMonitor,
+			Auth: &oecorev1.MetricsEndpointAuth{
+				CredentialProfile: oecorev1.CredentialProfileMonitor,
 			},
 		}},
 		nil
@@ -93,8 +93,8 @@ func monitoringConnectionSources(
 
 // metricsEndpoint is where the exporter of a component listens. The runtime
 // overwrites kind from the component type the Provider declares.
-func metricsEndpoint(c *controller.Context, component, kind string) corev1alpha1.MetricsEndpoint {
-	return corev1alpha1.MetricsEndpoint{
+func metricsEndpoint(c *controller.Context, component, kind string) oecorev1.MetricsEndpoint {
+	return oecorev1.MetricsEndpoint{
 		Component: component,
 		Kind:      kind,
 		PodSelector: map[string]string{
@@ -120,9 +120,9 @@ func getLiveCluster(c *controller.Context) (*pgv2.PerconaPGCluster, error) {
 // connectionTLSMode is the mode published for an engine whose TLS mode is
 // mode: Required when it refuses connections without TLS, omitted (Optional)
 // otherwise.
-func connectionTLSMode(mode definition.TLSMode) corev1alpha1.ConnectionTLSMode {
+func connectionTLSMode(mode definition.TLSMode) oecorev1.ConnectionTLSMode {
 	if mode == definition.TLSModeRequire {
-		return corev1alpha1.ConnectionTLSRequired
+		return oecorev1.ConnectionTLSRequired
 	}
 	return ""
 }

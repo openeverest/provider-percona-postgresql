@@ -18,7 +18,7 @@ import (
 	"fmt"
 	"slices"
 
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"

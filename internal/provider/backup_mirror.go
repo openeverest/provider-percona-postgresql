@@ -11,9 +11,9 @@ import (
 	"strconv"
 	"strings"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/backupstorageclasses/v2"
 	s3class "github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
@@ -66,7 +66,7 @@ const (
 // Mirror() for operator backup events. Return a Backup CR to create it
 // idempotently, or nil to skip (on-demand backups, missing Instance, or backups
 // when Instance has no backup configuration).
-func (p *Provider) Mirror(ctx context.Context, c client.Client, obj client.Object) (*backupv1alpha1.Backup, error) {
+func (p *Provider) Mirror(ctx context.Context, c client.Client, obj client.Object) (*backupv1.Backup, error) {
 	pgBackup, ok := obj.(*pgv2.PerconaPGBackup)
 	if !ok {
 		return nil, fmt.Errorf("unexpected operator backup type %T", obj)
@@ -78,7 +78,7 @@ func (p *Provider) Mirror(ctx context.Context, c client.Client, obj client.Objec
 
 	// Skip backups that are already owned by an OpenEverest Backup CR (on-demand).
 	for _, owner := range pgBackup.OwnerReferences {
-		if owner.Controller != nil && *owner.Controller && owner.APIVersion == backupv1alpha1.GroupVersion.String() && owner.Kind == "Backup" {
+		if owner.Controller != nil && *owner.Controller && owner.APIVersion == backupv1.GroupVersion.String() && owner.Kind == "Backup" {
 			return nil, nil
 		}
 	}
@@ -95,7 +95,7 @@ func (p *Provider) Mirror(ctx context.Context, c client.Client, obj client.Objec
 	// matching this type against the Instance's configured schedules.
 	backupType := backupTypeFromOperatorBackup(pgBackup)
 
-	instance := &corev1alpha1.Instance{}
+	instance := &oecorev1.Instance{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: pgBackup.Namespace, Name: pgBackup.Spec.PGCluster}, instance); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, nil
@@ -139,7 +139,7 @@ func (p *Provider) Mirror(ctx context.Context, c client.Client, obj client.Objec
 		return nil, fmt.Errorf("encode backup parameters: %w", err)
 	}
 
-	return &backupv1alpha1.Backup{
+	return &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      pgBackup.Name,
 			Namespace: pgBackup.Namespace,
@@ -150,9 +150,9 @@ func (p *Provider) Mirror(ctx context.Context, c client.Client, obj client.Objec
 				UID:        pgBackup.UID,
 			}},
 		},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:        backupv1alpha1.BackupOriginTypeInstance,
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:        backupv1.BackupOriginTypeInstance,
 				InstanceRef: &apicommon.ObjectRef{Name: pgBackup.Spec.PGCluster},
 			},
 			ClassRef:     apicommon.ObjectRef{Name: instance.Spec.Backup.ClassRef.Name},
@@ -188,7 +188,7 @@ func backupParametersForType(backupType pg.PgBackupType) (*runtime.RawExtension,
 // matches -- e.g. it was renamed or removed after the operator fired this
 // backup -- backupType itself is used as a best-effort fallback so the field
 // is never empty for a scheduled backup.
-func scheduleNameForType(backup *corev1alpha1.InstanceBackupSpec, storageName string, backupType pg.PgBackupType) string {
+func scheduleNameForType(backup *oecorev1.InstanceBackupSpec, storageName string, backupType pg.PgBackupType) string {
 	if backup == nil {
 		return string(backupType)
 	}
@@ -572,7 +572,7 @@ func saveRepoSlotMap(pgCluster *pgv2.PerconaPGCluster, m repoSlotMap) {
 // - Removed storages are evicted (their slots become free).
 // - New storages are assigned to the lowest available free slot. The slots of
 // retiring aren't free: their repos still take WAL, see migrateRepoSlotPaths.
-func reconcileRepoSlotMap(existing repoSlotMap, storages []corev1alpha1.InstanceBackupStorage, retiring ...retiringRepoSlot) repoSlotMap {
+func reconcileRepoSlotMap(existing repoSlotMap, storages []oecorev1.InstanceBackupStorage, retiring ...retiringRepoSlot) repoSlotMap {
 	result := make(repoSlotMap, len(storages))
 
 	// Build a set of current storage names.
@@ -1089,7 +1089,7 @@ type pgBackRestS3Repo struct {
 // buildPGBackRestS3Repo renders the s3 BackupStorage bs as the pgBackRest
 // repo repoName, writing under path in the bucket and reading its
 // credentials and CA from the Secret secretName.
-func buildPGBackRestS3Repo(c *controller.Context, bs *backupv1alpha1.BackupStorage, repoName, path, secretName string) (pgBackRestS3Repo, error) {
+func buildPGBackRestS3Repo(c *controller.Context, bs *backupv1.BackupStorage, repoName, path, secretName string) (pgBackRestS3Repo, error) {
 	s3, creds, err := openeverestcompat.BackupStorageS3(c, bs)
 	if err != nil {
 		return pgBackRestS3Repo{}, err
@@ -1158,7 +1158,7 @@ func buildPGBackRestS3Repo(c *controller.Context, bs *backupv1alpha1.BackupStora
 // user-facing identifier mirrored onto Backup.spec.scheduleName. Validate
 // rejects more than one enabled schedule resolving to the same type per
 // storage.
-func buildPGBackRestSchedules(schedules []corev1alpha1.InstanceBackupSchedule) (*upstreamv1beta1.PGBackRestBackupSchedules, error) {
+func buildPGBackRestSchedules(schedules []oecorev1.InstanceBackupSchedule) (*upstreamv1beta1.PGBackRestBackupSchedules, error) {
 	s := &upstreamv1beta1.PGBackRestBackupSchedules{}
 	for _, schedule := range schedules {
 		if !schedule.Enabled {
@@ -1191,7 +1191,7 @@ func buildPGBackRestSchedules(schedules []corev1alpha1.InstanceBackupSchedule) (
 //
 // When Retention is unset, no retention key is emitted and pgBackRest
 // keeps all backups (its default).
-func applyRetentionConfig(globalConfig map[string]string, repoName string, schedules []corev1alpha1.InstanceBackupSchedule) error {
+func applyRetentionConfig(globalConfig map[string]string, repoName string, schedules []oecorev1.InstanceBackupSchedule) error {
 	for _, schedule := range schedules {
 		if !schedule.Enabled || schedule.Retention == nil {
 			continue
@@ -1233,11 +1233,11 @@ var retentionDurationPattern = regexp.MustCompile(`^([1-9][0-9]*)([dwm])$`)
 var daysPerRetentionUnit = map[string]int{"d": 1, "w": 7, "m": 31}
 
 // pgBackRestRetention returns the repo-retention value and type for r.
-func pgBackRestRetention(r *corev1alpha1.BackupScheduleRetention) (value, retentionType string, err error) {
+func pgBackRestRetention(r *oecorev1.BackupScheduleRetention) (value, retentionType string, err error) {
 	switch r.Type {
-	case corev1alpha1.BackupScheduleRetentionTypeCount:
+	case oecorev1.BackupScheduleRetentionTypeCount:
 		return strconv.Itoa(int(*r.Count)), "count", nil
-	case corev1alpha1.BackupScheduleRetentionTypeTime:
+	case oecorev1.BackupScheduleRetentionTypeTime:
 		m := retentionDurationPattern.FindStringSubmatch(r.Duration)
 		if m == nil {
 			return "", "", fmt.Errorf("invalid retention duration %q", r.Duration)
@@ -1296,7 +1296,7 @@ func pruneUnreferencedStorages(c *controller.Context) (bool, error) {
 
 	// Filter: keep storages that have schedules, are referenced by backups,
 	// or are what spec.dataSource reads from.
-	var kept []corev1alpha1.InstanceBackupStorage
+	var kept []oecorev1.InstanceBackupStorage
 	for _, storage := range c.Instance().Spec.Backup.Storages {
 		hasSchedules := len(storage.Schedules) > 0
 		_, hasBackups := referencedStorages[storage.StorageRef.Name]
@@ -1358,7 +1358,7 @@ func autoRegisterStorage(c *controller.Context, storageName string) (bool, error
 	}
 
 	// Add the storage to the Instance.
-	newStorage := corev1alpha1.InstanceBackupStorage{
+	newStorage := oecorev1.InstanceBackupStorage{
 		StorageRef: apicommon.ObjectRef{Name: storageName},
 	}
 

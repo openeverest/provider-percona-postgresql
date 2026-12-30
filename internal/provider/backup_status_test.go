@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
 	"github.com/stretchr/testify/assert"
@@ -44,7 +44,7 @@ func TestPITRWindow_NoBackups(t *testing.T) {
 
 	got := pitrWindow(nil, true)
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonNoBackups, got.Reason)
 	assert.Nil(t, got.EarliestRestorableTime)
 }
@@ -59,7 +59,7 @@ func TestPITRWindow_SpansAllBackups(t *testing.T) {
 	}, true)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateAvailable, got.State)
 	// Earliest is the oldest backup's completion; latest comes from the newest.
 	assert.Equal(t, pitrBase, got.EarliestRestorableTime.Time)
 	assert.Equal(t, pitrBase.Add(3*time.Hour), got.LatestRestorableTime.Time)
@@ -77,7 +77,7 @@ func TestPITRWindow_NewestBackupNotYetStamped(t *testing.T) {
 	}, true)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateAvailable, got.State)
 	assert.Equal(t, pitrBase.Add(time.Hour), got.LatestRestorableTime.Time)
 }
 
@@ -89,7 +89,7 @@ func TestPITRWindow_NoRestorableTimeYet(t *testing.T) {
 	}, true)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonNoBackups, got.Reason)
 	assert.Nil(t, got.LatestRestorableTime)
 }
@@ -105,7 +105,7 @@ func TestPITRWindow_ZeroRestorableTimeIsUnset(t *testing.T) {
 	got := pitrWindow([]pgv2.PerconaPGBackup{b}, true)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateUnavailable, got.State)
 	assert.Nil(t, got.LatestRestorableTime)
 }
 
@@ -119,7 +119,7 @@ func TestPITRWindow_NotTracked(t *testing.T) {
 	}, false)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonNotTracked, got.Reason)
 	assert.Contains(t, got.Message, minRestorableTimeOperatorVersion)
 	assert.Nil(t, got.LatestRestorableTime)
@@ -134,7 +134,7 @@ func TestPITRWindow_KeepsTimeStampedBeforeTrackingWentOff(t *testing.T) {
 	}, false)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateAvailable, got.State)
 	assert.Equal(t, pitrBase.Add(time.Hour), got.LatestRestorableTime.Time)
 }
 

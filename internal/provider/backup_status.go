@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sort"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	corev1 "k8s.io/api/core/v1"
@@ -43,7 +43,7 @@ var _ controller.InstanceBackupStatusReporter = (*Provider)(nil)
 // each PITR-enabled storage of the Instance. Each storage maps to its own
 // pgBackRest repo, and pgBackRest archives WAL to every repo, so every storage
 // carries an independent stream and window.
-func (p *Provider) BackupStorageStatuses(c *controller.Context) ([]corev1alpha1.InstanceBackupStorageStatus, error) {
+func (p *Provider) BackupStorageStatuses(c *controller.Context) ([]oecorev1.InstanceBackupStorageStatus, error) {
 	backupCfg := c.Instance().Spec.Backup
 	if backupCfg == nil || !backupCfg.Enabled {
 		return nil, nil
@@ -64,9 +64,9 @@ func (p *Provider) BackupStorageStatuses(c *controller.Context) ([]corev1alpha1.
 		return nil, fmt.Errorf("list PerconaPGBackups: %w", err)
 	}
 
-	out := make([]corev1alpha1.InstanceBackupStorageStatus, 0, len(backupCfg.Storages))
+	out := make([]oecorev1.InstanceBackupStorageStatus, 0, len(backupCfg.Storages))
 	for _, s := range backupCfg.Storages {
-		entry := corev1alpha1.InstanceBackupStorageStatus{Name: s.StorageRef.Name}
+		entry := oecorev1.InstanceBackupStorageStatus{Name: s.StorageRef.Name}
 		if s.PITR != nil && s.PITR.Enabled {
 			repoName, _ := storageNameToRepoName(c, s.StorageRef.Name, pgCluster)
 			backups := currentRepoBackups(pgCluster, collectRepoBackups(list.Items, c.Name(), repoName))
@@ -199,10 +199,10 @@ func collectRepoBackups(all []pgv2.PerconaPGBackup, cluster, repoName string) []
 // cluster (see tracksRestorableTime). It only picks the reason reported while
 // no backup carries one: a time published while tracking was on still bounds
 // WAL the repo holds.
-func pitrWindow(backups []pgv2.PerconaPGBackup, tracking bool) *corev1alpha1.InstanceBackupStoragePITRStatus {
+func pitrWindow(backups []pgv2.PerconaPGBackup, tracking bool) *oecorev1.InstanceBackupStoragePITRStatus {
 	if len(backups) == 0 {
-		return &corev1alpha1.InstanceBackupStoragePITRStatus{
-			State:   corev1alpha1.PITRStateUnavailable,
+		return &oecorev1.InstanceBackupStoragePITRStatus{
+			State:   oecorev1.PITRStateUnavailable,
 			Reason:  pitrReasonNoBackups,
 			Message: "No Succeeded backup on this storage yet",
 		}
@@ -223,8 +223,8 @@ func pitrWindow(backups []pgv2.PerconaPGBackup, tracking bool) *corev1alpha1.Ins
 		// ever publishes an end: see trackLatestRestorableTime and
 		// https://github.com/openeverest/provider-percona-postgresql/issues/171.
 		if !tracking {
-			return &corev1alpha1.InstanceBackupStoragePITRStatus{
-				State:  corev1alpha1.PITRStateUnavailable,
+			return &oecorev1.InstanceBackupStoragePITRStatus{
+				State:  oecorev1.PITRStateUnavailable,
 				Reason: pitrReasonNotTracked,
 				Message: "The operator does not track a restorable time on this cluster: that needs Percona Operator for PostgreSQL " +
 					minRestorableTimeOperatorVersion + " or later and, on a cluster that already exists, an approved maintenance action (see status.pendingMaintenance)",
@@ -232,17 +232,17 @@ func pitrWindow(backups []pgv2.PerconaPGBackup, tracking bool) *corev1alpha1.Ins
 		}
 		// The operator's WAL watcher stamps the cluster's newest backup, and
 		// only with a commit archived after that backup started.
-		return &corev1alpha1.InstanceBackupStoragePITRStatus{
-			State:   corev1alpha1.PITRStateUnavailable,
+		return &oecorev1.InstanceBackupStoragePITRStatus{
+			State:   oecorev1.PITRStateUnavailable,
 			Reason:  pitrReasonNoBackups,
 			Message: "The operator has not reported a restorable time on this storage yet: it does once a transaction committed after the newest backup started is archived",
 		}
 	}
 
-	return &corev1alpha1.InstanceBackupStoragePITRStatus{
+	return &oecorev1.InstanceBackupStoragePITRStatus{
 		EarliestRestorableTime: backups[0].Status.CompletedAt,
 		LatestRestorableTime:   latest,
-		State:                  corev1alpha1.PITRStateAvailable,
+		State:                  oecorev1.PITRStateAvailable,
 		Reason:                 pitrReasonWindowAvailable,
 	}
 }

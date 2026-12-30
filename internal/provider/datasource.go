@@ -3,9 +3,9 @@ package provider
 import (
 	"fmt"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
@@ -31,20 +31,20 @@ type dataSourceBootstrap struct {
 
 // isSeedingRestore reports whether the Restore is the one the runtime creates
 // to seed the Instance from its spec.dataSource.
-func isSeedingRestore(c *controller.Context, restore *backupv1alpha1.Restore) bool {
+func isSeedingRestore(c *controller.Context, restore *backupv1.Restore) bool {
 	return c.Instance().Spec.DataSource != nil &&
 		restore.Name == c.Name()+controller.DataSourceRestoreNameSuffix
 }
 
 // dataSourceSourceInstance returns the name of the Instance whose pgBackRest
 // repo holds the data, or "" when it cannot be told yet.
-func dataSourceSourceInstance(c *controller.Context, ds *backupv1alpha1.DataSource) (string, error) {
+func dataSourceSourceInstance(c *controller.Context, ds *backupv1.DataSource) (string, error) {
 	switch ds.Type {
-	case backupv1alpha1.DataSourceTypeBackup:
+	case backupv1.DataSourceTypeBackup:
 		if ds.Backup == nil {
 			return "", nil
 		}
-		backup := &backupv1alpha1.Backup{}
+		backup := &backupv1.Backup{}
 		if err := c.Get(backup, ds.Backup.BackupRef.Name); err != nil {
 			if apierrors.IsNotFound(err) {
 				return "", nil
@@ -55,7 +55,7 @@ func dataSourceSourceInstance(c *controller.Context, ds *backupv1alpha1.DataSour
 			return "", nil
 		}
 		return backup.Spec.Origin.InstanceRef.Name, nil
-	case backupv1alpha1.DataSourceTypePointInTime:
+	case backupv1.DataSourceTypePointInTime:
 		if ds.PointInTime == nil || ds.PointInTime.Source.InstanceRef == nil {
 			return "", nil
 		}
@@ -66,11 +66,11 @@ func dataSourceSourceInstance(c *controller.Context, ds *backupv1alpha1.DataSour
 }
 
 // dataSourceStorageName returns the BackupStorage the source data lives in.
-func dataSourceStorageName(c *controller.Context, ds *backupv1alpha1.DataSource) (string, error) {
-	if ds.Type == backupv1alpha1.DataSourceTypePointInTime {
+func dataSourceStorageName(c *controller.Context, ds *backupv1.DataSource) (string, error) {
+	if ds.Type == backupv1.DataSourceTypePointInTime {
 		return ds.PointInTime.Source.StorageRef.Name, nil
 	}
-	backup := &backupv1alpha1.Backup{}
+	backup := &backupv1.Backup{}
 	if err := c.Get(backup, ds.Backup.BackupRef.Name); err != nil {
 		return "", fmt.Errorf("get source Backup %q: %w", ds.Backup.BackupRef.Name, err)
 	}
@@ -90,28 +90,28 @@ func buildDataSourceBootstrap(c *controller.Context) (*dataSourceBootstrap, *con
 		return nil, nil, nil
 	}
 
-	if ds.Type == backupv1alpha1.DataSourceTypeBackup && ds.Backup != nil && ds.Backup.BackupRef.Name != "" {
-		sourceBackup := &backupv1alpha1.Backup{}
+	if ds.Type == backupv1.DataSourceTypeBackup && ds.Backup != nil && ds.Backup.BackupRef.Name != "" {
+		sourceBackup := &backupv1.Backup{}
 		if err := c.Get(sourceBackup, ds.Backup.BackupRef.Name); err != nil {
 			if apierrors.IsNotFound(err) {
 				return nil, &controller.RestoreExecutionStatus{
-					State:   backupv1alpha1.RestoreStatePending,
+					State:   backupv1.RestoreStatePending,
 					Message: "Waiting for source Backup",
 				}, nil
 			}
 			return nil, nil, fmt.Errorf("get source Backup %q: %w", ds.Backup.BackupRef.Name, err)
 		}
-		if sourceBackup.Spec.Origin.Type == backupv1alpha1.BackupOriginTypeExternal {
+		if sourceBackup.Spec.Origin.Type == backupv1.BackupOriginTypeExternal {
 			return buildExternalDataSourceBootstrap(c, sourceBackup)
 		}
 	}
 
-	seeding := &backupv1alpha1.Restore{
+	seeding := &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      c.Name() + controller.DataSourceRestoreNameSuffix,
 			Namespace: c.Namespace(),
 		},
-		Spec: backupv1alpha1.RestoreSpec{
+		Spec: backupv1.RestoreSpec{
 			InstanceRef: apicommon.ObjectRef{Name: c.Name()},
 			DataSource:  *ds,
 		},
@@ -129,11 +129,11 @@ func buildDataSourceBootstrap(c *controller.Context) (*dataSourceBootstrap, *con
 	if sourceName == "" || sourceName == c.Name() {
 		return nil, nil, nil
 	}
-	sourceInstance := &corev1alpha1.Instance{}
+	sourceInstance := &oecorev1.Instance{}
 	if err := c.Get(sourceInstance, sourceName); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, &controller.RestoreExecutionStatus{
-				State:   backupv1alpha1.RestoreStatePending,
+				State:   backupv1.RestoreStatePending,
 				Message: fmt.Sprintf("Waiting for source Instance %q", sourceName),
 			}, nil
 		}
@@ -152,7 +152,7 @@ func buildDataSourceBootstrap(c *controller.Context) (*dataSourceBootstrap, *con
 	// The source Instance wrote its backups under its own path; the Secret is
 	// named apart from the cluster's own repo credentials, which can use the
 	// same repo name.
-	path := backupv1alpha1.BackupPath(bs.Spec.Location, sourceInstance.Namespace, sourceInstance.Name, sourceInstance.UID, storageName)
+	path := backupv1.BackupPath(bs.Spec.Location, sourceInstance.Namespace, sourceInstance.Name, sourceInstance.UID, storageName)
 	r, err := buildPGBackRestS3Repo(c, bs, *repoName, path, c.Name()+"-pgbackrest-datasource-creds")
 	if err != nil {
 		return nil, nil, &controller.DataSourceConfigError{
@@ -180,11 +180,11 @@ func buildDataSourceBootstrap(c *controller.Context) (*dataSourceBootstrap, *con
 // registered as one of the cluster's backup repos.
 func buildExternalDataSourceBootstrap(
 	c *controller.Context,
-	sourceBackup *backupv1alpha1.Backup,
+	sourceBackup *backupv1.Backup,
 ) (*dataSourceBootstrap, *controller.RestoreExecutionStatus, error) {
-	if sourceBackup.Status.State == backupv1alpha1.BackupStateFailed {
+	if sourceBackup.Status.State == backupv1.BackupStateFailed {
 		return nil, &controller.RestoreExecutionStatus{
-			State:   backupv1alpha1.RestoreStateFailed,
+			State:   backupv1.RestoreStateFailed,
 			Message: "Source Backup failed; cannot restore",
 		}, nil
 	}
@@ -256,7 +256,7 @@ func applyDataSourceBootstrap(c *controller.Context, cluster *pgv2.PerconaPGClus
 // there is no PerconaPGRestore to follow and the cluster state stands in for it.
 func seedingRestoreStatus(
 	c *controller.Context,
-	restore *backupv1alpha1.Restore,
+	restore *backupv1.Restore,
 	opRef *apicommon.TypedObjectRef,
 ) (controller.RestoreExecutionStatus, error) {
 	out := controller.RestoreExecutionStatus{OperatorRestoreRef: opRef}
@@ -264,7 +264,7 @@ func seedingRestoreStatus(
 	cluster := &pgv2.PerconaPGCluster{}
 	if err := c.Client().Get(c.Context(), client.ObjectKey{Namespace: restore.Namespace, Name: restore.Spec.InstanceRef.Name}, cluster); err != nil {
 		if apierrors.IsNotFound(err) {
-			out.State = backupv1alpha1.RestoreStatePending
+			out.State = backupv1.RestoreStatePending
 			out.Message = fmt.Sprintf("Waiting for PerconaPGCluster %q", restore.Spec.InstanceRef.Name)
 			return out, nil
 		}
@@ -272,13 +272,13 @@ func seedingRestoreStatus(
 	}
 
 	if cluster.Status.State == pgv2.AppStateReady {
-		out.State = backupv1alpha1.RestoreStateSucceeded
+		out.State = backupv1.RestoreStateSucceeded
 		out.Message = "Restore completed"
 		now := metav1.Now()
 		out.CompletedAt = &now
 		return out, nil
 	}
-	out.State = backupv1alpha1.RestoreStateRunning
+	out.State = backupv1.RestoreStateRunning
 	out.Message = "Restore is running"
 	return out, nil
 }

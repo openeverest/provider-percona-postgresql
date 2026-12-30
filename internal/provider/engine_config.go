@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-postgresql/definition/components"
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
@@ -19,7 +19,7 @@ var allowedWALLevels = map[string]bool{
 	"replica": true,
 }
 
-func engineConfigurationFromComponent(engine corev1alpha1.ComponentSpec) (map[string]any, error) {
+func engineConfigurationFromComponent(engine oecorev1.ComponentSpec) (map[string]any, error) {
 	if engine.Parameters == nil || len(engine.Parameters.Raw) == 0 {
 		return nil, nil
 	}
@@ -40,7 +40,7 @@ func engineConfigurationFromComponent(engine corev1alpha1.ComponentSpec) (map[st
 	return pgParams, nil
 }
 
-func validateEngineConfiguration(engine corev1alpha1.ComponentSpec) error {
+func validateEngineConfiguration(engine oecorev1.ComponentSpec) error {
 	pgParams, err := engineConfigurationFromComponent(engine)
 	if err != nil {
 		return err

@@ -3,7 +3,7 @@ package provider
 import (
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	"github.com/stretchr/testify/assert"
@@ -16,9 +16,9 @@ import (
 // "pg-sidecar", with maintenance set as given. It backs the gatedSidecarImage
 // tests in this file, which don't need a fake client: applyLogCollector
 // never reads the cluster back from it.
-func sidecarTestContext(t *testing.T, maintenance *corev1alpha1.MaintenanceSpec) *controller.Context {
+func sidecarTestContext(t *testing.T, maintenance *oecorev1.MaintenanceSpec) *controller.Context {
 	t.Helper()
-	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-sidecar", Namespace: "default"}}
+	in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pg-sidecar", Namespace: "default"}}
 	in.Spec.Maintenance = maintenance
 	return controller.NewContext(t.Context(), nil, in, "percona-postgresql")
 }
@@ -41,7 +41,7 @@ func TestLogCollectorEnabled(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine := corev1alpha1.ComponentSpec{}
+			engine := oecorev1.ComponentSpec{}
 			if tt.params != "" {
 				engine.Parameters = &runtime.RawExtension{Raw: []byte(tt.params)}
 			}
@@ -135,7 +135,7 @@ func TestApplyLogCollectorGatesCatalogBumps(t *testing.T) {
 	t.Run("applies once approved", func(t *testing.T) {
 		t.Parallel()
 		token := "log collector-image-" + newImage
-		c := sidecarTestContext(t, &corev1alpha1.MaintenanceSpec{Approved: token})
+		c := sidecarTestContext(t, &oecorev1.MaintenanceSpec{Approved: token})
 		cluster := &pgv2.PerconaPGCluster{}
 		require.NoError(t, applyLogCollector(c, gisLiveCluster(2), cluster, new(true), oldImage, newImage))
 		require.NotNil(t, cluster.Spec.LogCollector)

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	"github.com/stretchr/testify/assert"
@@ -19,15 +19,15 @@ import (
 	"github.com/openeverest/provider-percona-postgresql/internal/common"
 )
 
-func reclaimInstance(parameters string) *corev1alpha1.Instance {
-	engine := corev1alpha1.ComponentSpec{}
+func reclaimInstance(parameters string) *oecorev1.Instance {
+	engine := oecorev1.ComponentSpec{}
 	if parameters != "" {
 		engine.Parameters = &runtime.RawExtension{Raw: []byte(parameters)}
 	}
-	return &corev1alpha1.Instance{
+	return &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"},
-		Spec: corev1alpha1.InstanceSpec{
-			Components: map[string]corev1alpha1.ComponentSpec{common.ComponentEngine: engine},
+		Spec: oecorev1.InstanceSpec{
+			Components: map[string]oecorev1.ComponentSpec{common.ComponentEngine: engine},
 		},
 	}
 }

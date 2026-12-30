@@ -17,7 +17,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-postgresql/internal/openeverestcompat"
@@ -69,8 +69,8 @@ type pgBackRestDBHistoryEntry struct {
 // the storage with the same stanza name.
 func (p *Provider) ImportBackups(
 	ctx context.Context,
-	imp *backupv1alpha1.BackupImport,
-	storage *backupv1alpha1.BackupStorage,
+	imp *backupv1.BackupImport,
+	storage *backupv1.BackupStorage,
 ) (controller.BackupImportExecutionStatus, error) {
 	l := log.FromContext(ctx).WithValues("backupImport", imp.Name, "storage", storage.Name)
 
@@ -86,7 +86,7 @@ func (p *Provider) ImportBackups(
 		prefix = storage.Spec.Location.ObjectStore.Prefix + "/"
 	}
 
-	var backups []*backupv1alpha1.Backup
+	var backups []*backupv1.Backup
 
 	paginator := s3.NewListObjectsV2Paginator(s3c, &s3.ListObjectsV2Input{
 		Bucket: aws.String(bucket),
@@ -124,7 +124,7 @@ func (p *Provider) ImportBackups(
 	l.Info("discovered pgBackRest backups", "count", len(backups))
 	return controller.BackupImportExecutionStatus{
 		Backups: backups,
-		State:   backupv1alpha1.BackupImportStateSucceeded,
+		State:   backupv1.BackupImportStateSucceeded,
 	}, nil
 }
 
@@ -161,13 +161,13 @@ func getBackupInfoObject(ctx context.Context, s3c *s3.Client, bucket, key string
 // the external Backup CR for every backup set it records, carrying the
 // import's classRef/storageRef and a deterministic name so re-running
 // discovery never duplicates.
-func parsePgBackRestBackupInfo(imp *backupv1alpha1.BackupImport, repoPath string, data []byte) ([]*backupv1alpha1.Backup, error) {
+func parsePgBackRestBackupInfo(imp *backupv1.BackupImport, repoPath string, data []byte) ([]*backupv1.Backup, error) {
 	entries, history, err := parseBackupInfo(data)
 	if err != nil {
 		return nil, fmt.Errorf("parse backup.info: %w", err)
 	}
 
-	backups := make([]*backupv1alpha1.Backup, 0, len(entries))
+	backups := make([]*backupv1.Backup, 0, len(entries))
 	for label, entry := range entries {
 		var dbVersion string
 		if h, ok := history[entry.DBID.String()]; ok {
@@ -175,19 +175,19 @@ func parsePgBackRestBackupInfo(imp *backupv1alpha1.BackupImport, repoPath string
 		}
 
 		backupPath := path.Join(repoPath, label)
-		backups = append(backups, &backupv1alpha1.Backup{
+		backups = append(backups, &backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      importBackupName(imp.Spec.StorageRef.Name, backupPath),
 				Namespace: imp.Namespace,
 			},
-			Spec: backupv1alpha1.BackupSpec{
-				Origin: backupv1alpha1.BackupOrigin{
-					Type: backupv1alpha1.BackupOriginTypeExternal,
-					External: &backupv1alpha1.BackupOriginExternal{
+			Spec: backupv1.BackupSpec{
+				Origin: backupv1.BackupOrigin{
+					Type: backupv1.BackupOriginTypeExternal,
+					External: &backupv1.BackupOriginExternal{
 						Path:        backupPath,
 						StartedAt:   metav1.Unix(entry.TimestampStart, 0),
 						CompletedAt: metav1.Unix(entry.TimestampStop, 0),
-						SourceMetadata: &backupv1alpha1.BackupSourceMetadata{
+						SourceMetadata: &backupv1.BackupSourceMetadata{
 							EngineVersion: dbVersion,
 							BackupType:    entry.Type,
 						},
@@ -195,7 +195,7 @@ func parsePgBackRestBackupInfo(imp *backupv1alpha1.BackupImport, repoPath string
 				},
 				ClassRef:       imp.Spec.ClassRef,
 				StorageRef:     imp.Spec.StorageRef,
-				DeletionPolicy: backupv1alpha1.BackupDeletionPolicyRetain,
+				DeletionPolicy: backupv1.BackupDeletionPolicyRetain,
 			},
 		})
 	}

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	corev1 "k8s.io/api/core/v1"
@@ -18,7 +18,7 @@ const componentTypeFluentBit = "fluentbit"
 
 // logCollectorEnabled returns the engine's logCollector.enabled parameter,
 // nil when unset.
-func logCollectorEnabled(engine corev1alpha1.ComponentSpec) (*bool, error) {
+func logCollectorEnabled(engine oecorev1.ComponentSpec) (*bool, error) {
 	if engine.Parameters == nil || len(engine.Parameters.Raw) == 0 {
 		return nil, nil
 	}

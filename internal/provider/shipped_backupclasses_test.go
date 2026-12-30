@@ -20,7 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	s3class "github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
@@ -47,9 +47,9 @@ func TestShippedBackupClasses(t *testing.T) {
 	assert.Equal(t, "^https://", properties["endpointURL"].Pattern,
 		"pgBackRest has no plain-HTTP S3 mode",
 	)
-	assert.Equal(t, &backupv1alpha1.BackupStorageTLSSupport{
-		CustomCA:           backupv1alpha1.TLSOptionSupported,
-		InsecureSkipVerify: backupv1alpha1.TLSOptionSupported,
+	assert.Equal(t, &backupv1.BackupStorageTLSSupport{
+		CustomCA:           backupv1.TLSOptionSupported,
+		InsecureSkipVerify: backupv1.TLSOptionSupported,
 	}, entry.TLS)
 	assert.Equal(t, controller.TLSSupport{CustomCA: true, SkipVerify: true}, backupclasses.TLSSupport(backupClassName, s3class.ClassName))
 }

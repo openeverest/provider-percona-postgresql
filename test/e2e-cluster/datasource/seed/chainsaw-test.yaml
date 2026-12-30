@@ -186,7 +186,7 @@ spec:
               PITR_TARGET=$(kubectl get configmap/pitr-target -n ${NAMESPACE} -o jsonpath='{.data.date}')
               echo "Restoring pg-clone-pitr to recovery target: $PITR_TARGET"
               cat <<EOF | kubectl apply -n "${NAMESPACE}" -f -
-              apiVersion: core.openeverest.io/v1alpha1
+              apiVersion: core.openeverest.io/v1
               kind: Instance
               metadata:
                 name: pg-clone-pitr

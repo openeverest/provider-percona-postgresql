@@ -1,4 +1,4 @@
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: Restore
 metadata:
   name: restore-pitr-3-inst-258

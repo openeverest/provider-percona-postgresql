@@ -3,7 +3,7 @@ package provider
 import (
 	"fmt"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	corev1 "k8s.io/api/core/v1"
@@ -196,8 +196,8 @@ func postgresExporterSidecar(image, secretName string, port int32, runAsUser *in
 		[]string{fmt.Sprintf("--web.listen-address=:%d", postgresExporterPort)},
 		[]corev1.EnvVar{
 			{Name: "DATA_SOURCE_URI", Value: fmt.Sprintf("127.0.0.1:%d/postgres?sslmode=require", port)},
-			secretEnv("DATA_SOURCE_USER", secretName, corev1alpha1.CredentialSecretKeyUsername),
-			secretEnv("DATA_SOURCE_PASS", secretName, corev1alpha1.CredentialSecretKeyPassword),
+			secretEnv("DATA_SOURCE_USER", secretName, oecorev1.CredentialSecretKeyUsername),
+			secretEnv("DATA_SOURCE_PASS", secretName, oecorev1.CredentialSecretKeyPassword),
 		},
 	)
 }
@@ -213,8 +213,8 @@ func pgbouncerExporterSidecar(image, secretName string, port int32, runAsUser *i
 		// libpq-style variables fill in the login the connection string
 		// leaves out.
 		[]corev1.EnvVar{
-			secretEnv("PGUSER", secretName, corev1alpha1.CredentialSecretKeyUsername),
-			secretEnv("PGPASSWORD", secretName, corev1alpha1.CredentialSecretKeyPassword),
+			secretEnv("PGUSER", secretName, oecorev1.CredentialSecretKeyUsername),
+			secretEnv("PGPASSWORD", secretName, oecorev1.CredentialSecretKeyPassword),
 		},
 	)
 }

@@ -4,19 +4,19 @@ import (
 	"encoding/json"
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-func engineWithConfiguration(t *testing.T, configuration string) corev1alpha1.ComponentSpec {
+func engineWithConfiguration(t *testing.T, configuration string) oecorev1.ComponentSpec {
 	t.Helper()
 
 	raw, err := json.Marshal(map[string]any{"configuration": configuration})
 	require.NoError(t, err)
 
-	return corev1alpha1.ComponentSpec{
+	return oecorev1.ComponentSpec{
 		Parameters: &runtime.RawExtension{Raw: raw},
 	}
 }
@@ -24,7 +24,7 @@ func engineWithConfiguration(t *testing.T, configuration string) corev1alpha1.Co
 func TestEngineConfigurationFromComponent_Empty(t *testing.T) {
 	t.Parallel()
 
-	got, err := engineConfigurationFromComponent(corev1alpha1.ComponentSpec{})
+	got, err := engineConfigurationFromComponent(oecorev1.ComponentSpec{})
 	require.NoError(t, err)
 	assert.Nil(t, got)
 }
@@ -73,7 +73,7 @@ func TestValidateEngineConfiguration_InvalidWALLevel(t *testing.T) {
 func TestValidateEngineConfiguration_NoConfiguration(t *testing.T) {
 	t.Parallel()
 
-	assert.NoError(t, validateEngineConfiguration(corev1alpha1.ComponentSpec{}))
+	assert.NoError(t, validateEngineConfiguration(oecorev1.ComponentSpec{}))
 }
 
 func TestEngineConfigurationFromComponent_ErrorsDoNotMentionJSON(t *testing.T) {

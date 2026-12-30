@@ -17,7 +17,7 @@ package provider
 import (
 	"testing"
 
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"

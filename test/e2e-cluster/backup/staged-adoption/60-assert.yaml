@@ -11,7 +11,7 @@ status:
   (starts_with(destination || '', join('/', ['s3:/', 'everest-operator', 'backups', $namespace, 'pg-staged', '']))): true
   (ends_with(destination || '', '/storage-c')): true
 ---
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: Backup
 metadata:
   name: pg-staged-backup-c

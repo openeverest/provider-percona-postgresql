@@ -1,14 +1,14 @@
 # Core materialises one binding per entry; the pmm one resolves to
 # ProviderManaged and the provider reports it Configured, flagged because
 # pmm-client does not verify the PMM server certificate.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringBinding
 metadata:
   labels:
     core.openeverest.io/instance: pg-bindings
     monitoring.openeverest.io/entry: pmm
   ownerReferences:
-    - apiVersion: core.openeverest.io/v1alpha1
+    - apiVersion: core.openeverest.io/v1
       kind: Instance
       name: pg-bindings
 spec:
@@ -31,7 +31,7 @@ status:
 # The prometheus entry resolves to ExtensionManaged because postgresql and
 # pgbouncer declare metrics: Exporter; its Configured condition belongs to the
 # class controller, which is not running here.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringBinding
 metadata:
   labels:
@@ -96,7 +96,7 @@ kind: Secret
 metadata:
   name: pg-bindings-pmm-secret
   ownerReferences:
-    - apiVersion: core.openeverest.io/v1alpha1
+    - apiVersion: core.openeverest.io/v1
       kind: Instance
       name: pg-bindings
       controller: true
@@ -111,7 +111,7 @@ kind: Secret
 metadata:
   name: pg-bindings-monitoring-monitor
   ownerReferences:
-    - apiVersion: core.openeverest.io/v1alpha1
+    - apiVersion: core.openeverest.io/v1
       kind: Instance
       name: pg-bindings
       controller: true
@@ -119,7 +119,7 @@ type: kubernetes.io/basic-auth
 data:
   username: ZXZlcmVzdC1tb25pdG9y
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pg-bindings

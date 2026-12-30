@@ -12,7 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
@@ -190,7 +190,7 @@ func applyMonitorSecret(c *controller.Context) error {
 	if err != nil {
 		return fmt.Errorf("get monitoring Secret: %w", err)
 	}
-	password := live.Data[corev1alpha1.CredentialSecretKeyPassword]
+	password := live.Data[oecorev1.CredentialSecretKeyPassword]
 	if !exists || len(password) == 0 {
 		generated := []byte(rand.Text() + rand.Text())
 		password = generated[:monitorPasswordLength]
@@ -199,8 +199,8 @@ func applyMonitorSecret(c *controller.Context) error {
 		ObjectMeta: c.ObjectMeta(monitorSecretName(c.Name())),
 		Type:       corev1.SecretTypeBasicAuth,
 		Data: map[string][]byte{
-			corev1alpha1.CredentialSecretKeyUsername: []byte(monitorUsername),
-			corev1alpha1.CredentialSecretKeyPassword: password,
+			oecorev1.CredentialSecretKeyUsername: []byte(monitorUsername),
+			oecorev1.CredentialSecretKeyPassword: password,
 		},
 	}
 	if err := c.Apply(secret); err != nil {
@@ -271,7 +271,7 @@ func monitorRoleEnv(c *controller.Context, enable bool) []corev1.EnvVar {
 			corev1.EnvVar{
 				Name: "MONITOR_PASSWORD",
 				ValueFrom: secretKeySelector(monitorSecretName(c.Name()),
-					corev1alpha1.CredentialSecretKeyPassword),
+					oecorev1.CredentialSecretKeyPassword),
 			},
 		)
 	}
@@ -371,12 +371,12 @@ func monitorSecretRevision(c *controller.Context) (string, error) {
 	return secret.ResourceVersion, nil
 }
 
-func monitorConnectionPublished(in *corev1alpha1.Instance) bool {
+func monitorConnectionPublished(in *oecorev1.Instance) bool {
 	if in.Status.Monitoring == nil || in.Status.Monitoring.Sources == nil {
 		return false
 	}
 	for _, credential := range in.Status.Monitoring.Sources.Credentials {
-		if credential.Profile == corev1alpha1.CredentialProfileMonitor {
+		if credential.Profile == oecorev1.CredentialProfileMonitor {
 			return true
 		}
 	}

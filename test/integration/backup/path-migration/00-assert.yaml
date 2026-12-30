@@ -12,7 +12,7 @@ metadata:
   name: backup-storage-credentials
 type: Opaque
 ---
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: BackupStorage
 metadata:
   name: test-storage-s3
@@ -20,7 +20,7 @@ status:
   (conditions[?type == 'Accepted'].status | [0]): "True"
   (backupClasses[?name == 'pg'].compatibility | [0]): Compatible
 ---
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: BackupClass
 metadata:
   name: pg

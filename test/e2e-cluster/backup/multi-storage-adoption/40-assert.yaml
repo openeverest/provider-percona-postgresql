@@ -1,5 +1,5 @@
 # storage-c can't have a slot yet. The error must not end the migration.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pg-multi

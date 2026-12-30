@@ -3,8 +3,8 @@ package provider
 import (
 	"testing"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	upstreamv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
@@ -19,17 +19,17 @@ import (
 // externalBackup returns an External-origin Backup CR on storage, whose
 // pgBackRest repo path and backup set label are encoded in path (as
 // ImportBackups lays it out: "<repoPath>/<label>").
-func externalBackup(name, storage, path string) *backupv1alpha1.Backup {
-	return &backupv1alpha1.Backup{
+func externalBackup(name, storage, path string) *backupv1.Backup {
+	return &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: repoTestNamespace},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:     backupv1alpha1.BackupOriginTypeExternal,
-				External: &backupv1alpha1.BackupOriginExternal{Path: path},
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:     backupv1.BackupOriginTypeExternal,
+				External: &backupv1.BackupOriginExternal{Path: path},
 			},
 			ClassRef:       apicommon.ObjectRef{Name: "pg"},
 			StorageRef:     apicommon.ObjectRef{Name: storage},
-			DeletionPolicy: backupv1alpha1.BackupDeletionPolicyRetain,
+			DeletionPolicy: backupv1.BackupDeletionPolicyRetain,
 		},
 	}
 }
@@ -70,10 +70,10 @@ func TestResolveExternalSource(t *testing.T) {
 	t.Run("missing origin.external.path fails", func(t *testing.T) {
 		t.Parallel()
 
-		backup := &backupv1alpha1.Backup{
+		backup := &backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: repoTestNamespace},
-			Spec: backupv1alpha1.BackupSpec{
-				Origin:     backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeExternal},
+			Spec: backupv1.BackupSpec{
+				Origin:     backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeExternal},
 				StorageRef: apicommon.ObjectRef{Name: "aws"},
 			},
 		}
@@ -83,7 +83,7 @@ func TestResolveExternalSource(t *testing.T) {
 
 		require.NoError(t, err)
 		require.NotNil(t, pending)
-		assert.Equal(t, backupv1alpha1.RestoreStateFailed, pending.State)
+		assert.Equal(t, backupv1.RestoreStateFailed, pending.State)
 	})
 
 	t.Run("missing BackupStorage waits", func(t *testing.T) {
@@ -96,7 +96,7 @@ func TestResolveExternalSource(t *testing.T) {
 
 		require.NoError(t, err)
 		require.NotNil(t, pending)
-		assert.Equal(t, backupv1alpha1.RestoreStatePending, pending.State)
+		assert.Equal(t, backupv1.RestoreStatePending, pending.State)
 	})
 }
 
@@ -191,7 +191,7 @@ func TestEnsureExternalBackupRepo(t *testing.T) {
 		_, pending, err := ensureExternalBackupRepo(c, bs, "mycluster/uid")
 		require.NoError(t, err)
 		require.NotNil(t, pending)
-		assert.Equal(t, backupv1alpha1.RestoreStateFailed, pending.State)
+		assert.Equal(t, backupv1.RestoreStateFailed, pending.State)
 	})
 
 	t.Run("the cluster not existing yet returns a placeholder without patching anything", func(t *testing.T) {
@@ -224,14 +224,14 @@ func secretNamesOf(configuration []corev1.VolumeProjection) []string {
 func TestResolveBackupSource_External(t *testing.T) {
 	t.Parallel()
 
-	mkRestore := func(instanceName, backupName string) *backupv1alpha1.Restore {
-		return &backupv1alpha1.Restore{
+	mkRestore := func(instanceName, backupName string) *backupv1.Restore {
+		return &backupv1.Restore{
 			ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: repoTestNamespace},
-			Spec: backupv1alpha1.RestoreSpec{
+			Spec: backupv1.RestoreSpec{
 				InstanceRef: apicommon.ObjectRef{Name: instanceName},
-				DataSource: backupv1alpha1.DataSource{
-					Type:   backupv1alpha1.DataSourceTypeBackup,
-					Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: backupName}},
+				DataSource: backupv1.DataSource{
+					Type:   backupv1.DataSourceTypeBackup,
+					Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: backupName}},
 				},
 			},
 		}
@@ -260,7 +260,7 @@ func TestResolveBackupSource_External(t *testing.T) {
 		t.Parallel()
 
 		backup := externalBackup("ext1", "aws", "mycluster/uid/20261001-120000F")
-		backup.Status.State = backupv1alpha1.BackupStateFailed
+		backup.Status.State = backupv1.BackupStateFailed
 		in := backupInstance("aws")
 		c := newRepoTestContext(t, in, append(s3Storage("aws", awsParameters, nil), backup)...)
 
@@ -268,7 +268,7 @@ func TestResolveBackupSource_External(t *testing.T) {
 
 		require.NoError(t, err)
 		require.NotNil(t, pending)
-		assert.Equal(t, backupv1alpha1.RestoreStateFailed, pending.State)
+		assert.Equal(t, backupv1.RestoreStateFailed, pending.State)
 	})
 
 	t.Run("seeding a brand new Instance only validates, without touching any cluster", func(t *testing.T) {
@@ -277,15 +277,15 @@ func TestResolveBackupSource_External(t *testing.T) {
 		backup := externalBackup("ext1", "aws", "mycluster/uid/20261001-120000F")
 		in := backupInstance("aws")
 		in.Name = "new-pg"
-		in.Spec.DataSource = &backupv1alpha1.DataSource{
-			Type:   backupv1alpha1.DataSourceTypeBackup,
-			Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "ext1"}},
+		in.Spec.DataSource = &backupv1.DataSource{
+			Type:   backupv1.DataSourceTypeBackup,
+			Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "ext1"}},
 		}
 		c := newRepoTestContext(t, in, append(s3Storage("aws", awsParameters, nil), backup)...)
 
-		seeding := &backupv1alpha1.Restore{
+		seeding := &backupv1.Restore{
 			ObjectMeta: metav1.ObjectMeta{Name: "new-pg" + controller.DataSourceRestoreNameSuffix, Namespace: repoTestNamespace},
-			Spec: backupv1alpha1.RestoreSpec{
+			Spec: backupv1.RestoreSpec{
 				InstanceRef: apicommon.ObjectRef{Name: "new-pg"},
 				DataSource:  *in.Spec.DataSource,
 			},

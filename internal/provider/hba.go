@@ -11,7 +11,7 @@ import (
 	pgv2 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/pgv2.percona.com/v2"
 	crunchyv1beta1 "github.com/percona/percona-postgresql-operator/v3/pkg/apis/upstream.pgv2.percona.com/v1beta1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 
 	"github.com/openeverest/provider-percona-postgresql/definition"
 	"github.com/openeverest/provider-percona-postgresql/definition/components"
@@ -28,7 +28,7 @@ var (
 )
 
 // engineHBA returns the engine component's pgHBA parameter.
-func engineHBA(engine corev1alpha1.ComponentSpec) (string, error) {
+func engineHBA(engine oecorev1.ComponentSpec) (string, error) {
 	if engine.Parameters == nil || len(engine.Parameters.Raw) == 0 {
 		return "", nil
 	}
@@ -40,7 +40,7 @@ func engineHBA(engine corev1alpha1.ComponentSpec) (string, error) {
 }
 
 // validateEngineHBA checks the engine component's pgHBA parameter.
-func validateEngineHBA(engine corev1alpha1.ComponentSpec) error {
+func validateEngineHBA(engine oecorev1.ComponentSpec) error {
 	pgHBA, err := engineHBA(engine)
 	if err != nil {
 		return err

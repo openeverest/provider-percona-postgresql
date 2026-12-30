@@ -1,7 +1,7 @@
 # The smallest cluster the operator will actually start: one engine replica
 # fronted by one pgBouncer replica, with spec.components.engine.parameters.
 # gis.enabled turning on the PostGIS variant of the engine image.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pg-gis
