@@ -83,7 +83,7 @@ type providerTopologies struct {
 // renderedProvider returns the topologies of the Provider the chart renders.
 func renderedProvider(t *testing.T, objects map[string][]byte) providerTopologies {
 	t.Helper()
-	doc, ok := objects["Provider/provider-percona-postgresql"]
+	doc, ok := objects["Provider/percona-postgresql"]
 	require.True(t, ok, "the chart renders no Provider")
 	var provider providerTopologies
 	require.NoError(t, yaml.Unmarshal(doc, &provider))
@@ -92,7 +92,7 @@ func renderedProvider(t *testing.T, objects map[string][]byte) providerTopologie
 
 // preset is an entry of the chart's presets value.
 func preset(name string, enabled, isDefault bool, topology string) map[string]any {
-	spec := map[string]any{"providerRef": map[string]any{"name": "provider-percona-postgresql"}}
+	spec := map[string]any{"providerRef": map[string]any{"name": "percona-postgresql"}}
 	if topology != "" {
 		spec["topology"] = map[string]any{"type": topology}
 	}
