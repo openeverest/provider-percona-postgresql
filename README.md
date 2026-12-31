@@ -76,7 +76,7 @@ Stateful workloads additionally report:
 | Persistent storage | ✅ | `spec.components.engine.storage` |
 | Storage expansion | ✅ | when the StorageClass allows volume expansion |
 | Backups (on demand) | ✅ | via the `Backup` API |
-| Backups (scheduled) | ✅ | via `spec.backup.schedules` on the `Instance` |
+| Backups (scheduled) | ✅ | via `spec.backup.storages[].schedules` on the `Instance` — see [Backup retention](#backup-retention) |
 | Point-in-time recovery | ✅ | via the `Restore` API (`dataSource.pointInTime`) |
 | Restore | ✅ | via the `Restore` API (`dataSource.backup` or `dataSource.pointInTime`) |
 
@@ -291,6 +291,18 @@ Source of truth: [definition/versions.yaml](definition/versions.yaml).
 
 PostgreSQL major-version upgrades require a dump/restore or the operator's upgrade job — they
 are not a simple `spec.version` bump. Minor upgrades within a major version are rolling.
+
+## Backup retention
+
+A schedule's `retention` becomes pgBackRest's `repo<N>-retention-full` (or `-retention-diff`)
+option for its storage. pgBackRest applies it to the whole repository: it counts every full
+backup in the storage, on-demand backups and other schedules' backups included, and when
+several schedules on one storage set it, the last one in the list wins. To keep a schedule's
+retention from expiring other backups, give that schedule a storage of its own.
+
+When pgBackRest expires a backup, the operator deletes its `PerconaPGBackup` and the provider
+deletes the `Backup`, on-demand or scheduled. A `Backup` is never taken again under the same
+name, and one whose `PerconaPGBackup` disappears before it completes becomes `Failed`.
 
 ## Data retention
 
