@@ -8,9 +8,9 @@ require (
 	github.com/cert-manager/cert-manager v1.21.1
 	github.com/hashicorp/go-version v1.9.0
 	github.com/openeverest/monitoring-pmm/api v0.0.0-20261110082751-22ff528eb0dc
-	github.com/openeverest/openeverest/api/v2 v2.0.0-rc.1
-	github.com/openeverest/openeverest/backupstorageclasses/v2 v2.0.0-rc.1
-	github.com/openeverest/openeverest/provider-runtime/v2 v2.0.0-rc.1
+	github.com/openeverest/openeverest/api/v2 v2.0.0
+	github.com/openeverest/openeverest/backupstorageclasses/v2 v2.0.0
+	github.com/openeverest/openeverest/provider-runtime/v2 v2.0.0
 	github.com/percona/percona-postgresql-operator/v3 v3.1.2
 	github.com/stretchr/testify v1.12.1
 	helm.sh/helm/v3 v3.22.2
@@ -114,7 +114,7 @@ require (
 	github.com/oklog/ulid/v2 v2.1.2 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
-	github.com/openeverest/openeverest/provider-sdk/v2 v2.0.0-rc.1 // indirect
+	github.com/openeverest/openeverest/provider-sdk/v2 v2.0.0 // indirect
 	github.com/pandatix/go-abnf v0.6.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect

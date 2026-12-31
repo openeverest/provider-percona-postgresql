@@ -390,7 +390,7 @@ spec:
           type: object
       type: object
   release:
-    version: 0.10.0
+    version: 1.0.0
   topologies:
     cluster:
       components:

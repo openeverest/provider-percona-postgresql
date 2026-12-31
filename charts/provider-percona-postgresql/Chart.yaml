@@ -2,8 +2,8 @@ apiVersion: v2
 name: provider-percona-postgresql
 description: A Helm chart for deploying the OpenEverest provider-percona-postgresql provider
 type: application
-version: 0.10.0
-appVersion: "0.10.0"
+version: 1.0.0
+appVersion: "1.0.0"
 keywords:
   - openeverest
   - provider
@@ -19,4 +19,4 @@ dependencies:
     repository: https://percona.github.io/percona-helm-charts/
     condition: pg-operator.enabled
 annotations:
-  openeverest.io/contract-version: "2.0.0-rc.1"
+  openeverest.io/contract-version: "2.0.0"
