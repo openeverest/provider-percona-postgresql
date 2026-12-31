@@ -38,13 +38,13 @@ if os.path.exists(local_env_file):
 # the core from source in a separate Tilt instance.
 install_openeverest = str2bool(os.getenv('INSTALL_OPENEVEREST', 'true'))
 
-# Released OpenEverest core version to install. Default is pinned to a v2
-# pre-release because Helm's "latest" skips pre-release tags.
-openeverest_version = os.getenv('OPENEVEREST_VERSION', '2.0.0-rc.1')
+# Released OpenEverest core version to install: the release go.mod requires.
+# Move it together with go.mod.
+openeverest_version = os.getenv('OPENEVEREST_VERSION', '2.0.0')
 
 # Helm repository that hosts the OpenEverest core chart.
 openeverest_helm_repo = os.getenv(
-    'OPENEVEREST_HELM_REPO', 'https://openeverest.github.io/helm-charts/')
+    'OPENEVEREST_HELM_REPO', 'https://openeverest.io/openeverest')
 
 # Namespaces.
 everest_namespace = os.getenv('EVEREST_NAMESPACE', 'everest-system')

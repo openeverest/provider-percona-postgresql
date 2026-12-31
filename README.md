@@ -40,6 +40,7 @@ never manages pods directly — all lifecycle work is delegated to the operator.
 
 | provider-percona-postgresql | OpenEverest | Percona Operator for PostgreSQL | Kubernetes |
 |---|---|---|---|
+| `1.0.x` | `2.0.0` | `3.1.x` | `1.35`+ |
 | `0.10.x` | `2.0.0-rc.1` | `3.1.x` | `1.35`+ |
 | `0.9.x` | `2.0.0-alpha.2` | `3.1.x` | `1.35`+ |
 | `0.8.x` | `2.0.0-alpha.2` | `3.1.x` | `1.35`+ |
@@ -87,7 +88,7 @@ The provider chart is published as an OCI artifact to GitHub Container Registry:
 ```bash
 helm install provider-percona-postgresql \
   oci://ghcr.io/openeverest/charts/provider-percona-postgresql \
-  --version 0.10.0 \
+  --version 1.0.0 \
   --namespace everest-system
 ```
 
@@ -120,7 +121,7 @@ Upgrade and uninstall:
 
 ```bash
 helm upgrade provider-percona-postgresql \
-  oci://ghcr.io/openeverest/charts/provider-percona-postgresql --version 0.10.0
+  oci://ghcr.io/openeverest/charts/provider-percona-postgresql --version 1.0.0
 helm uninstall provider-percona-postgresql --namespace everest-system
 ```
 
