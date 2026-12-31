@@ -41,6 +41,10 @@ var _ controller.RestoreWatcher = (*Provider)(nil)
 // SyncBackup creates or updates the operator's backup resource, sets a controller
 // reference from the Backup CR to enable owner-based watches, and maps operator
 // status to OpenEverest states.
+//
+// It creates a PerconaPGBackup only for a Backup that has not started. The
+// runtime keeps syncing finished Backups; one whose PerconaPGBackup is gone
+// is handled by operatorBackupGoneStatus and never taken again.
 func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1.Backup) (controller.BackupExecutionStatus, error) {
 	l := log.FromContext(c.Context())
 	l.Info("Syncing backup", "name", backup.Name)
@@ -75,7 +79,18 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1.Backup) (c
 	}
 
 	opBackup := &pgv2.PerconaPGBackup{}
-	err := c.Client().Get(c.Context(), client.ObjectKey{Namespace: backup.Namespace, Name: backup.Name}, opBackup)
+	opBackupKey := client.ObjectKey{Namespace: backup.Namespace, Name: backup.Name}
+	err := c.Client().Get(c.Context(), opBackupKey, opBackup)
+	if apierrors.IsNotFound(err) && backupStarted(backup) {
+		// A Backup that started is never taken again: a new PerconaPGBackup
+		// under its name would be a newer backup behind its old startedAt.
+		// The cache may not hold a PerconaPGBackup created moments ago yet,
+		// so ask the API server before giving the Backup up.
+		err = p.uncachedReader(c).Get(c.Context(), opBackupKey, opBackup)
+		if apierrors.IsNotFound(err) {
+			return operatorBackupGoneStatus(c, backup, opRef)
+		}
+	}
 	if err != nil {
 		if !apierrors.IsNotFound(err) {
 			return controller.BackupExecutionStatus{}, fmt.Errorf("get PerconaPGBackup %q: %w", backup.Name, err)
@@ -100,10 +115,13 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1.Backup) (c
 
 		pgCluster := &pgv2.PerconaPGCluster{}
 		if err := c.Client().Get(c.Context(), client.ObjectKey{Namespace: backup.Namespace, Name: backup.Spec.Origin.InstanceRef.Name}, pgCluster); err != nil {
+			// A Backup taken right after its Instance was created can get
+			// here first. Wait: Failed is terminal, so the Backup would
+			// never run.
 			if apierrors.IsNotFound(err) {
 				return controller.BackupExecutionStatus{
-					State:             backupv1.BackupStateFailed,
-					Message:           fmt.Sprintf("PerconaPGCluster %q not found", backup.Spec.Origin.InstanceRef.Name),
+					State:             backupv1.BackupStatePending,
+					Message:           fmt.Sprintf("Waiting for PerconaPGCluster %q", backup.Spec.Origin.InstanceRef.Name),
 					OperatorBackupRef: opRef,
 				}, nil
 			}
@@ -261,6 +279,66 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1.Backup) (c
 	}
 
 	return exec, nil
+}
+
+// backupStarted reports whether the Backup got past waiting: it finished, or
+// it has (had) a PerconaPGBackup, which is where status.startedAt comes from.
+// The runtime overwrites the state with Error on any failed sync, so the
+// timestamps count as well as the state.
+func backupStarted(backup *backupv1.Backup) bool {
+	switch backup.Status.State {
+	case backupv1.BackupStateSucceeded, backupv1.BackupStateFailed, backupv1.BackupStateRunning:
+		return true
+	}
+	return backup.Status.StartedAt != nil || backup.Status.CompletedAt != nil
+}
+
+// operatorBackupGoneStatus handles a started Backup whose PerconaPGBackup no
+// longer exists. It never creates a PerconaPGBackup.
+//
+// The operator deletes a Succeeded PerconaPGBackup once pgBackRest no longer
+// lists its backup set, e.g. after repo retention expired it. The Backup CR
+// is then deleted with it, like a scheduled Backup, which the operator's
+// PerconaPGBackup owns, and like the PSMDB provider does: the Backup holds no
+// restore point any more, and the API has no state that says "expired"
+// (Failed means the backup itself failed).
+//
+// A Failed Backup keeps its state and message. A Backup whose PerconaPGBackup
+// went away before it finished becomes Failed: it never held a restore point.
+func operatorBackupGoneStatus(c *controller.Context, backup *backupv1.Backup, opRef *apicommon.TypedObjectRef) (controller.BackupExecutionStatus, error) {
+	l := log.FromContext(c.Context())
+	switch {
+	case backup.Status.State == backupv1.BackupStateFailed:
+		return controller.BackupExecutionStatus{
+			State:   backupv1.BackupStateFailed,
+			Message: backup.Status.Message,
+		}, nil
+	case backup.Status.State == backupv1.BackupStateSucceeded || backup.Status.CompletedAt != nil:
+		l.Info("Deleting Backup: its PerconaPGBackup is gone, so its backup set expired from the repository or was deleted",
+			"backup", backup.Name, "perconaPGBackup", opRef.Name)
+		uid := backup.UID
+		if err := c.Client().Delete(c.Context(), backup, client.Preconditions{UID: &uid}); client.IgnoreNotFound(err) != nil {
+			return controller.BackupExecutionStatus{}, fmt.Errorf("delete Backup %q whose PerconaPGBackup is gone: %w", backup.Name, err)
+		}
+		// Leave the status alone: the deletion enqueues the Backup again,
+		// and CleanupBackup finds nothing left to clean up.
+		return controller.BackupExecutionStatus{}, controller.WaitFor(fmt.Sprintf("Backup %q is being deleted: its PerconaPGBackup is gone", backup.Name))
+	default:
+		return controller.BackupExecutionStatus{
+			State:             backupv1.BackupStateFailed,
+			Message:           fmt.Sprintf("PerconaPGBackup %q was deleted before the backup completed", opRef.Name),
+			OperatorBackupRef: opRef,
+		}, nil
+	}
+}
+
+// uncachedReader returns the reader that bypasses the cache, or the
+// Context's client when none was injected (in unit tests).
+func (p *Provider) uncachedReader(c *controller.Context) client.Reader {
+	if p.apiReader != nil {
+		return p.apiReader
+	}
+	return c.Client()
 }
 
 // SyncRestore resolves the source Backup CR, creates or updates the operator's

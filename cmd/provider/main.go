@@ -41,6 +41,9 @@ func main() {
 	// BackupStorage credentials.
 	// TODO: change the way manager is configured so injection is not necessary.
 	p.SetClient(r.GetManager().GetClient())
+	// And its uncached reader, so a backup is never given up on a stale
+	// cache read.
+	p.SetAPIReader(r.GetManager().GetAPIReader())
 
 	if err := r.Start(ctx); err != nil {
 		l.Error(err, "unable to start reconciler")

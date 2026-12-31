@@ -54,6 +54,10 @@ type Provider struct {
 	// reconciler, outside any Context, so it has no other way to read a
 	// BackupStorage's credentials.
 	client client.Client
+	// apiReader reads from the API server, bypassing the cache. SyncBackup
+	// uses it to confirm that a started Backup's PerconaPGBackup is really
+	// gone before it gives the Backup up (see SetAPIReader).
+	apiReader client.Reader
 }
 
 // SetClient injects the Kubernetes client into the provider.
@@ -62,6 +66,12 @@ type Provider struct {
 // so injection is not necessary.
 func (p *Provider) SetClient(c client.Client) {
 	p.client = c
+}
+
+// SetAPIReader injects the manager's uncached reader. Without one, the
+// Context's (cached) client is used.
+func (p *Provider) SetAPIReader(r client.Reader) {
+	p.apiReader = r
 }
 
 // New creates a new Provider instance.
